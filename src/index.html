@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Blockout Studio</title>
+<link rel="icon" type="image/png" href="data:image/png;base64,/*ICON*/">
+<meta name="viewport" content="width=device-width">
+<style>/*CSS*/</style>
+</head>
+<body>
+<header>
+  <button id="mfile">File</button>
+  <input id="pname" aria-label="Project name" spellcheck="false">
+  <button id="undo" class="ib" title="Undo (Ctrl+Z)" aria-label="Undo"></button>
+  <button id="redo" class="ib" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"></button>
+  <i class="sep"></i>
+  <button id="tsel" class="tool" aria-pressed="true" title="Select tool (V)">Select</button>
+  <button id="tcam" class="tool" aria-pressed="false" title="Camera tool (C): move the live camera from the program monitor">Camera tool</button>
+  <i class="sep"></i>
+  <span class="lab">Add</span>
+  <button data-add="person">Person</button><button data-add="box">Box</button><button id="mshape">Shape ▾</button><button data-add="text">Text</button><button data-add="camera">Camera</button><button id="mlight">Light ▾</button><button data-add="null" title="Invisible helper to parent or aim things at">Null</button><button id="mglb" title="Import a 3D model (.glb)">3D model…</button>
+  <span class="grow"></span>
+  <button id="tref" aria-pressed="false" title="Show a video clip that plays with the timeline">Reference</button>
+  <button id="auto" aria-pressed="false" title="Record every change as a keyframe at the playhead">Auto-key</button>
+  <button id="spec" title="Shot settings"></button>
+  <button id="help" title="Controls and shortcuts (?)">Help</button>
+  <button id="prompt" title="Describe this shot in words, from its keyframes">Prompt</button>
+  <button id="export" class="pri" title="Export (Ctrl+M)">Export</button>
+  <input id="vfile" type="file" accept="video/*,.mp4,.mov,.webm,.mkv,.m4v" hidden>
+  <input id="gfile" type="file" accept=".glb" hidden>
+  <input id="file" type="file" accept=".json" hidden>
+</header>
+<main>
+  <div id="lcol"><section class="pan" id="pfx"><h2>Effect controls</h2><div id="fx"></div></section>
+    <div class="split h" data-k="rh" id="rsplit" hidden></div>
+    <section class="pan" id="pref" hidden><h2>Reference clip<span class="grow"></span><button id="refx" class="ib" aria-label="Hide the reference panel" title="Hide panel">✕</button></h2><div id="ref"></div></section></div>
+  <div class="split v" data-k="fw"></div>
+  <section class="pan" id="pprog"><h2>Program monitor <span id="phint"></span><span class="grow"></span><span id="passes"></span></h2><div id="prog"></div>
+    <div id="trans"><button id="tc" title="Go to frame"></button><span id="fr"></span><span class="mid"><button id="first" class="ib" aria-label="First frame"></button><button id="back" class="ib" aria-label="Previous frame"></button><button id="play" class="ib big" aria-label="Play"></button><button id="fwd" class="ib" aria-label="Next frame"></button><button id="last" class="ib" aria-label="Last frame"></button></span><span class="end"><button id="loop" class="ib" aria-pressed="true" title="Loop playback" aria-label="Loop playback"></button><button id="guides" class="ib" aria-pressed="false" title="Thirds and safe area (not exported)" aria-label="Thirds and safe area"></button><button id="still" class="ib" title="Save stills" aria-label="Save stills"></button></span></div>
+  </section>
+  <div class="split v" data-k="vw"></div>
+  <section class="pan" id="views"><div class="vp"><h2 id="vh0">3D view</h2><div id="v0"></div></div><div class="vp"><h2 id="vh1">3D view</h2><div id="v1"></div></div></section>
+</main>
+<div class="split h" data-k="th"></div>
+<section class="pan" id="ptl"><div id="shots" role="tablist" aria-label="Shots"></div><h2>Timeline <span id="eases"></span><span class="grow"></span><button id="mark" class="eb" title="Add a marker at the playhead (M). Works while playing.">Add marker</button><button id="zout" class="eb" aria-label="Zoom timeline out">−</button><button id="zfit" class="eb">Fit</button><button id="zin" class="eb" aria-label="Zoom timeline in">+</button></h2><div id="tl"></div></section>
+<script>/*JS*/</script>
+</body>
+</html>

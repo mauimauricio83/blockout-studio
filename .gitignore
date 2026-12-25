@@ -1,0 +1,6 @@
+node_modules/
+vendor/
+dist/*
+!dist/Blockout Studio.exe
+!dist/Blockout Studio.html
+work/

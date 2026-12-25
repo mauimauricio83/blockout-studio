@@ -1,0 +1,331 @@
+import { S, on, emit, emptyProject, demoProject, validateProject, loadProject, makeLayer, setTime, setSel, setVal, selected, commit, edited, undo, uid, PALETTE, SHAPES, lastT, snapT, val, activeCamera, layerById, layerOut, clamp, visibleProps, addKey, openShot, eachShot, addShot, cloneShot, evalProp, isLive, refAt, TARGETS, targetIssues, fitTarget, DEFS } from './model.js';
+import { Stage } from './stage.js';
+import { View, VIEW_MODES } from './views.js';
+import { Panel } from './panel.js';
+import { Timeline, timecode } from './timeline.js';
+import { h, icon, menu, dialog, toast, askSave, askFolder, safeName, select, drag, numField } from './dom.js';
+import { exportMp4, frameCount, RATES } from './export.js';
+import { Reference } from './ref.js';
+import { describe } from './prompt.js';
+import { putAsset, getAsset, tidyAssets, toBase64, fromBase64 } from './assets.js';
+import { parseModel, keepModel, forgetModel, modelsReady } from './models3d.js';
+
+const $ = (id) => document.getElementById(id);
+let stage;
+try { stage = new Stage(); } catch { document.body.replaceChildren(h('p', { class: 'fatal' }, 'Blockout Studio needs WebGL. Turn on hardware acceleration in your browser, or open this file in Chrome or Edge.')); throw new Error('WebGL unavailable'); }
+const panel = new Panel($('fx'), stage), tl = new Timeline($('tl'));
+const program = new View(stage, $('prog'), 'program');
+const views = [new View(stage, $('v0'), 'top'), new View(stage, $('v1'), 'right')];
+views[1].center.set(0, 1.4, 0);
+const ref = new Reference($('ref'), () => $('vfile').click()); program.over = (g, r) => ref.draw(g, r);
+
+// ---- render loop ----
+const dirty = { build: true, vals: false, sync: true, draw: true };
+let exporting = false, clock = 0, tStart = 0;
+on('structure', () => { dirty.build = dirty.sync = dirty.draw = true; });
+on('values', () => { dirty.vals = dirty.draw = true; });
+on('opts', () => { dirty.sync = dirty.vals = dirty.draw = true; });
+on('time', () => { dirty.draw = dirty.time = true; });
+on('redraw', () => { dirty.draw = true; });
+on('keysel', () => { dirty.draw = true; });
+on('project', () => { tl.fit(); syncTop(); showRef(!!S.project.ref); });
+on('structure', () => { ref.sync(); shotTabs(); });
+on('time', () => ref.time());
+on('refvals', () => { ref.time(); ref.up.forEach((f) => f()); tl.keys(); dirty.draw = true; });
+on('duration', (D) => setLength(D));
+on('history', () => { $('undo').disabled = S.histAt <= 0; $('redo').disabled = S.histAt >= S.hist.length - 1; syncTop(); });
+on('stop', () => stop());
+function syncTop() { const p = S.project; if (document.activeElement !== $('pname')) $('pname').value = p.name; const bad = targetIssues(p); $('spec').classList.toggle('warn', !!bad.length); $('spec').title = bad.length ? bad.join('\n') : 'Shot settings'; $('spec').textContent = `${bad.length ? '⚠ ' : ''}${p.width}×${p.height}  ${p.fps} fps  ${+p.duration.toFixed(2)} s`; document.title = p.name + ' - Blockout Studio'; }
+function flush() {
+  if (dirty.sync) stage.sync();
+  if (dirty.draw || dirty.build) stage.apply(S.t);
+  if (dirty.build) { panel.build(); tl.build(); } else if (dirty.vals) { panel.refresh(); tl.refresh(); } else if (dirty.time) { panel.refresh(); tl.up.forEach((f) => f()); }
+  if (dirty.time) tl.time();
+  if (dirty.draw || dirty.build) { program.draw(); for (const v of views) if (v.host.clientHeight) v.draw(); $('tc').textContent = timecode(S.t); $('fr').textContent = `frame ${Math.round(S.t * S.project.fps)} of ${frameCount(S.project)}`; }
+  dirty.build = dirty.vals = dirty.sync = dirty.draw = dirty.time = false;
+}
+function loop(now) {
+  requestAnimationFrame(loop); if (exporting) return;
+  if (S.playing) {
+    let t = tStart + (now - clock) / 1000; const D = frameCount(S.project) / S.project.fps;
+    if (t >= D) { if (S.loop) { t %= D; tStart = t; clock = now; S.t = 0; ref.time(); } else { setTime(lastT()); return stop(); } }
+    const f = Math.floor(t * S.project.fps + 1e-6) / S.project.fps; if (Math.abs(f - S.t) > 1e-6) { S.t = f; emit('time'); const x = tl.x(f); if (x > tl.width - 6 || x < 0) { tl.t0 = f; tl.layout(); } }
+  }
+  if (dirty.build || dirty.draw || dirty.vals || dirty.sync || dirty.time) flush();
+}
+function play() { if (S.playing) return stop(); if (S.t >= lastT() - 1e-6) setTime(0); S.playing = true; clock = performance.now(); tStart = S.t; $('play').replaceChildren(icon('pause', 16)); $('play').setAttribute('aria-label', 'Pause'); ref.time(); emit('redraw'); }
+function stop() { if (!S.playing) return; S.playing = false; $('play').replaceChildren(icon('play', 16)); $('play').setAttribute('aria-label', 'Play'); ref.time(); emit('redraw'); }
+
+// ---- adding and editing layers ----
+const unique = (n) => { const used = new Set(S.project.layers.map((l) => l.name)); if (!used.has(n)) return n; let i = 2; while (used.has(`${n} ${i}`)) i++; return `${n} ${i}`; };
+function add(kind, extra) {
+  const L = S.project.layers, count = (t) => L.filter((l) => l.type === t).length, c = activeCamera(S.project, S.t), aim = (c && stage.nodes.get(c.id)?.target) || { x: 0, z: 0 };
+  const n = count('person') + count('shape') + count('model') + count('text'), pos = [Math.round(aim.x * 2) / 2 + ((n % 5) - 2) * 0.9, 0, Math.round(aim.z * 2) / 2 + (Math.floor(n / 5) % 3) * 0.9];
+  let l;
+  if (kind === 'camera') {
+    const i = count('camera') + 1; l = makeLayer('camera', { name: unique('Camera ' + i) });
+    if (c) { const w = stage.nodes.get(c.id).wp; l.props.position.v = [w.x + 1.5, w.y, w.z]; l.props.poi.v = [aim.x || 0, aim.y || 1.1, aim.z || 0]; if (S.t > 0) l.in = S.t; toast(`${l.name} is live from ${timecode(l.in)}. Trim its bar to cut between cameras.`); }
+  } else if (kind === 'person') { const nm = unique('Person ' + (count('person') + 1)); l = makeLayer('person', { name: nm, label: nm.toUpperCase(), pos, color: PALETTE[count('person') % PALETTE.length] }); } else if (kind in SHAPES) { const nm = unique(SHAPES[kind]); l = makeLayer(kind, { name: nm, label: ['ramp', 'stairs'].includes(kind) ? '' : nm.toUpperCase(), pos, color: '#b4b8be' }); } else if (kind === 'model') { l = makeLayer('model', { ...extra, name: unique(extra.file.replace(/\.glb$/i, '') || '3D model'), pos, color: '#b4b8be' }); l.opts.fit = extra.fit; } else if (kind === 'text') l = makeLayer('text', { name: unique('Text'), pos: [pos[0], 1.2, pos[2]] });
+  else l = makeLayer(kind, { name: unique({ sun: 'Sun', spot: 'Spot light', point: 'Point light', null: 'Null' }[kind]) });
+  const at = S.sel.length ? L.findIndex((x) => x.id === S.sel[0]) : 0;
+  L.splice(kind === 'camera' ? 0 : clamp(at, 0, L.length - 1), 0, l);
+  S.sel = [l.id]; S.selKeys.clear(); edited();
+}
+const freshKeys = (l) => { for (const p of Object.values(l.props)) for (const k of p.keys) k.id = uid(); return l; };
+function duplicate(list = selected()) {
+  const ids = [], map = new Map(), made = [];
+  for (const l of list) { if (l.type === 'env') continue; const c = freshKeys(structuredClone(l)); c.id = uid(); map.set(l.id, c.id); c.name = unique(l.name); const src = layerById(l.id); S.project.layers.splice(src ? S.project.layers.indexOf(src) : 0, 0, c); ids.push(c.id); made.push(c); }
+  for (const c of made) { if (map.has(c.parent)) c.parent = map.get(c.parent); else if (c.parent && !layerById(c.parent)) c.parent = null; if (map.has(c.opts.aim)) c.opts.aim = map.get(c.opts.aim); }
+  if (ids.length) { S.sel = ids; S.selKeys.clear(); edited(); }
+}
+function remove() {
+  const gone = new Set(selected().filter((l) => l.type !== 'env' && !l.locked).map((l) => l.id)); if (!gone.size) return;
+  for (const l of S.project.layers) {
+    if (gone.has(l.parent)) l.parent = null;
+    if (gone.has(l.opts.aim)) { const g = stage.nodes.get(l.id)?.target; if (g && l.props.poi) { l.props.poi.keys = []; l.props.poi.v = g.toArray(); } l.opts.aim = 'poi'; }
+  }
+  S.project.layers = S.project.layers.filter((l) => !gone.has(l.id)); S.sel = []; S.selKeys.clear(); edited();
+}
+function split() {
+  const made = [];
+  for (const l of selected()) { if (l.type === 'env' || S.t <= l.in + 1e-6 || S.t >= layerOut(l, S.project) - 1e-6) continue; const c = freshKeys(structuredClone(l)); c.id = uid(); c.name = unique(l.name); c.in = S.t; l.out = S.t; S.project.layers.splice(S.project.layers.indexOf(l), 0, c); made.push(c.id); }
+  if (made.length) { S.sel = made; edited(); } else toast('Put the playhead inside the selected layer to split it.');
+}
+let clip = null;
+on('layermenu', (e) => menu(e.clientX, e.clientY, [
+  { label: 'Duplicate', key: 'Ctrl+D', run: () => duplicate() }, { label: 'Split at playhead', key: 'Ctrl+Shift+D', run: split }, '-',
+  { label: 'Trim start to playhead', key: 'Alt+[', run: () => trim('in') }, { label: 'Trim end to playhead', key: 'Alt+]', run: () => trim('out') }, '-', { label: 'Copy to other shots', disabled: S.project.shots.length < 2, run: copyToShots }, '-', { label: 'Delete', key: 'Del', run: remove }]));
+function trim(side) { for (const l of selected()) { if (l.type === 'env' || l.locked) continue; if (side === 'in' && S.t < layerOut(l, S.project)) l.in = S.t; if (side === 'out' && S.t > l.in) l.out = S.t >= lastT() - 1e-6 ? null : snapT(S.t + 1 / S.project.fps); } edited(); }
+function moveTo(side) { for (const l of selected()) { if (l.type === 'env' || l.locked) continue; const a = side === 'in' ? S.t - l.in : S.t - layerOut(l, S.project); if (!a) continue; const o = layerOut(l, S.project); l.in = Math.max(0, l.in + a); l.out = o + a >= S.project.duration ? null : o + a; for (const p of Object.values(l.props)) for (const k of p.keys) k.t = snapT(k.t + a); } edited(); }
+function reveal(ids) {
+  const list = S.sel.length ? selected() : ids === 'keyed' ? S.project.layers : []; if (!list.length) return toast('Select a layer first.');
+  const key = JSON.stringify(ids), shut = list.every((l) => l.ui.open && JSON.stringify(l.ui.only) === key);
+  for (const l of list) { l.ui.open = !shut && (ids === 'keyed' ? visibleProps(l).some((i) => l.props[i].keys.length) : visibleProps(l).some((i) => ids.includes(i))); l.ui.only = shut ? null : ids; }
+  edited();
+}
+function stepKey(dir) {
+  const ts = new Set(); for (const l of S.sel.length ? selected() : S.project.layers) for (const p of Object.values(l.props)) for (const k of p.keys) ts.add(k.t);
+  const e = 0.5 / S.project.fps, a = [...ts].sort((x, y) => x - y), t = dir > 0 ? a.find((x) => x > S.t + e) : a.reverse().find((x) => x < S.t - e); if (t != null) setTime(t);
+}
+
+// ---- shots ----
+function goShot(i) { if (i === S.project.cur) return; stop(); openShot(i); tl.fit(); edited(); }
+function setLength(v) {
+  const p = S.project; p.duration = v; for (const l of p.layers) { if (l.out != null && l.out >= v) l.out = null; if (l.in >= v) l.in = 0; }
+  p.markers = p.markers.filter((m) => m.t < v); setTime(S.t); tl.fit(); edited();
+}
+const shotName = () => { let i = S.project.shots.length + 1; while (S.project.shots.some((x) => x.name === `Shot ${i}`)) i++; return `Shot ${i}`; };
+function newShot(kind) {
+  stop(); const p = S.project; let d;
+  if (kind === 'copy') d = cloneShot();
+  else if (kind === 'blank') { const e = emptyProject(); d = { duration: p.duration, layers: e.layers, markers: [], ref: null }; } else {
+    // Continue: everything holds the state it had on this shot's last frame.
+    const t = lastT(); stage.apply(t); d = cloneShot(); d.markers = []; const cam = activeCamera(p, t)?.id;
+    d.layers = d.layers.filter((l) => (l.type === 'camera' ? l.id === cam : isLive(l, p, t)));
+    for (const l of d.layers) {
+      for (const id in l.props) { const q = l.props[id]; q.v = evalProp(q, t, DEFS[l.type][id].kind); q.keys = []; }
+      if (l.opts.autoOrient) { l.props.rotation.v = l.props.rotation.v.map((x, i) => (i === 1 ? x + (stage.heading(layerById(l.id), t) * 180) / Math.PI : x)); l.opts.autoOrient = false; }
+      l.in = 0; l.out = null; if (l.parent && !d.layers.some((x) => x.id === l.parent)) l.parent = null; if (!['poi', 'free', undefined].includes(l.opts.aim) && !d.layers.some((x) => x.id === l.opts.aim)) l.opts.aim = 'poi';
+    }
+    if (d.ref) { const at = refAt(d.ref, t, p.duration), next = at == null ? null : at + d.ref.speed / p.fps; if (next == null || next > d.ref.dur - 0.1) d.ref = null; else Object.assign(d.ref, { in: 0, out: null, trim: next }); }
+  }
+  addShot(d, shotName()); tl.fit(); edited();
+}
+function copyToShots() {
+  let n = 0; const sel = selected(), cur = S.project.cur;
+  eachShot((d, i) => {
+    if (i === cur) return; n++;
+    for (const l of sel) {
+      const x = d.layers.find((y) => y.id === l.id);
+      if (x) { x.name = l.name; x.opts = { ...structuredClone(l.opts), ...(l.opts.aim !== undefined && { aim: x.opts.aim }) }; for (const id of ['color', 'opacity', 'background', 'floor', 'grid', 'ambient', 'ambientColor']) if (l.props[id] && !l.props[id].keys.length && !x.props[id].keys.length) x.props[id].v = l.props[id].v; } else if (l.type !== 'env') {
+        const c = freshKeys(structuredClone(l)); if (c.parent && !d.layers.some((y) => y.id === c.parent)) c.parent = null; if (!['poi', 'free', undefined].includes(c.opts.aim) && !d.layers.some((y) => y.id === c.opts.aim)) c.opts.aim = 'poi'; d.layers.splice(Math.max(0, d.layers.length - 1), 0, c);
+      }
+    }
+  });
+  commit(); toast(`Copied to ${n} other shot${n === 1 ? '' : 's'}. Their own movement is unchanged.`);
+}
+function renameShot(i) {
+  const x = S.project.shots[i], f = h('input', { class: 'numedit', style: 'width:220px;height:28px', value: x.name, 'aria-label': 'Shot name' }), go = () => { x.name = f.value.trim() || x.name; d.close(); edited(); };
+  const d = dialog('Rename shot', f, [h('button', { onclick: () => d.close() }, 'Cancel'), h('button', { class: 'pri', onclick: go }, 'Rename')]); f.onkeydown = (e) => { if (e.key === 'Enter') go(); }; f.select();
+}
+function moveShot(i, k) { const p = S.project, c = p.shots[p.cur], [x] = p.shots.splice(i, 1); p.shots.splice(i + k, 0, x); p.cur = p.shots.indexOf(c); edited(); }
+function deleteShot(i) { const p = S.project; if (p.shots.length < 2) return; if (i === p.cur) { stop(); openShot(i ? i - 1 : 1); } const c = p.shots[p.cur]; p.shots.splice(i, 1); p.cur = p.shots.indexOf(c); tl.fit(); edited(); }
+function shotTabs() {
+  const p = S.project; if (!p) return; const len = []; eachShot((d, i) => { len[i] = d.duration; });
+  $('shots').replaceChildren(...p.shots.map((x, i) => h('button', { role: 'tab', 'aria-selected': i === p.cur, title: 'Double-click to rename, right-click for more', onclick: () => goShot(i), ondblclick: () => renameShot(i), oncontextmenu: (e) => { e.preventDefault(); menu(e.clientX, e.clientY, [{ label: 'Rename…', run: () => renameShot(i) }, { label: 'Move left', disabled: !i, run: () => moveShot(i, -1) }, { label: 'Move right', disabled: i === p.shots.length - 1, run: () => moveShot(i, 1) }, '-', { label: 'Delete shot', disabled: p.shots.length < 2, run: () => deleteShot(i) }]); } }, x.name, h('small', {}, `${+len[i].toFixed(2)} s`))),
+    h('button', { title: 'Add a shot', 'aria-label': 'Add a shot', onclick: (e) => under(e, [{ label: 'Continue from the last frame', run: () => newShot('continue') }, { label: 'Duplicate this shot', run: () => newShot('copy') }, { label: 'Blank shot', run: () => newShot('blank') }]) }, '+'));
+}
+
+// ---- reference clip and 3D models ----
+function showRef(on) { $('pref').hidden = $('rsplit').hidden = !on; $('tref').setAttribute('aria-pressed', on); emit('redraw'); }
+async function useClip(f) { if (!f) return; stop(); showRef(true); await ref.use(f); }
+let swapping = null;
+async function useModel(f) {
+  if (!f) return; const to = swapping && layerById(swapping); swapping = null;
+  try {
+    const m = await parseModel(f), asset = await putAsset(f, f.name, 'model'); keepModel(asset, m);
+    const big = Math.max(...m.size), odd = big > 60 || big < 0.03, fit = +(odd ? 2 : big).toFixed(3);
+    if (to) { to.opts.asset = asset; to.opts.file = f.name; to.opts.fit = fit; edited(); } else add('model', { asset, file: f.name, fit });
+    if (odd) toast(`${f.name} was ${big > 60 ? 'very large' : 'very small'}, so it was scaled to 2 m. Change Longest side to adjust it.`); else if (m.tris > 400000) toast(`${f.name} is very detailed (${Math.round(m.tris / 1000)}k triangles), so playback may be slow.`);
+  } catch (e) { toast(e.message, true); }
+}
+on('swapmodel', (l) => { swapping = l.id; $('gfile').click(); });
+function addMarker() { const p = S.project; if (p.markers.some((m) => Math.abs(m.t - S.t) < 0.5 / p.fps)) return; p.markers.push({ id: uid(), t: S.t, name: String(p.markers.length + 1) }); p.markers.sort((a, b) => a.t - b.t); edited(); }
+
+// ---- files ----
+function confirmReplace(title, fn) { const d = dialog(title, h('p', {}, 'This replaces the open project. Save it first if you want to keep it.'), [h('button', { onclick: () => d.close() }, 'Cancel'), h('button', { class: 'pri', onclick: () => { d.close(); fn(); } }, title)]); }
+const pick = async (name, kind) => { try { return await askSave(name, kind); } catch (e) { toast('Could not open the save window. ' + e.message, true); return null; } };
+const saveTo = async (to, blob, msg) => { try { await to.write(blob); toast(msg); } catch (e) { await to.discard(); toast('Could not save. ' + e.message, true); } };
+const modelIds = () => { const ids = new Set(); eachShot((d) => d.layers.forEach((l) => l.type === 'model' && l.opts.asset && ids.add(l.opts.asset))); return ids; };
+async function save() {
+  const to = await pick(safeName(S.project.name) + '.blockout.json', 'json'); if (!to) return; const assets = {};
+  for (const id of modelIds()) { const a = await getAsset(id); if (a) assets[id] = { name: a.name, data: await toBase64(a.blob) }; } // 3D models travel with the project
+  await saveTo(to, new Blob([JSON.stringify({ ...S.project, ...(Object.keys(assets).length && { assets }) }, null, 1)], { type: 'application/json' }), `Saved ${to.name}.`);
+}
+async function open(file) {
+  if (!file) return; if (/\.glb$/i.test(file.name)) return useModel(file); if (file.type.startsWith('video/') || /\.(mp4|mov|webm|mkv|m4v)$/i.test(file.name)) return useClip(file);
+  try {
+    const d = JSON.parse(await file.text()), p = validateProject(d); stop();
+    for (const [id, a] of Object.entries(d.assets || {})) if (typeof a?.data === 'string') { await putAsset(fromBase64(a.data, 'model/gltf-binary'), String(a.name), 'model', id); forgetModel(id); }
+    loadProject(p); views.forEach((v) => { flush(); v.fit(); }); toast(`Opened ${S.project.name}.`);
+  } catch (e) { toast(e instanceof SyntaxError ? 'That file is not a Blockout Studio project.' : e.message, true); }
+}
+for (const [id, fn] of [['file', open], ['vfile', useClip], ['gfile', useModel]]) $(id).onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; fn(f); };
+addEventListener('dragover', (e) => e.preventDefault()); addEventListener('drop', (e) => { e.preventDefault(); open(e.dataTransfer.files[0]); });
+const frameBlob = (t, pass = S.pass) => {
+  const p = S.project, c = document.createElement('canvas'); c.width = p.width; c.height = p.height; stage.sync();
+  if (pass === 'depth') { const r = stage.autoDepth(); stage.setDepthRange(r.near, r.far); }
+  stage.renderFrame(t, c.getContext('2d', { alpha: false }), p.width, p.height, pass); emit('redraw'); return new Promise((r) => c.toBlob(r));
+};
+const tagOf = { full: '', clean: '_clean', depth: '_depth' };
+const baseName = () => { const p = S.project; return safeName(p.shots.length > 1 ? `${p.name} ${p.shots[p.cur].name}` : p.name); };
+async function still() {
+  stop(); const blob = frameBlob(S.t), to = await pick(`${baseName()}${tagOf[S.pass]}_f${String(Math.round(S.t * S.project.fps)).padStart(4, '0')}.png`, 'png');
+  if (to) await saveTo(to, await blob, `Saved ${to.name}.`);
+}
+async function firstLast() {
+  stop(); const pass = S.pass, dir = await pickFolder(); if (!dir) return;
+  try { for (const [t, n] of [[0, 'first'], [lastT(), 'last']]) await (await dir.file(`${baseName()}${tagOf[pass]}_${n}.png`)).write(await frameBlob(t, pass)); toast(`Saved the first and last frame in ${dir.name}.`); } catch (e) { toast('Could not save. ' + e.message, true); }
+}
+const pickFolder = async () => { try { return await askFolder(); } catch (e) { toast('Could not open the folder window. ' + e.message, true); return null; } };
+
+// ---- dialogs ----
+function shotSettings() {
+  const p = S.project, w = { fps: p.fps, o: p.width > p.height ? 'l' : 'p', target: p.target };
+  const field = (l, c) => h('label', { class: 'f' }, h('span', {}, l), c), dur = h('input', { type: 'number', min: 0.1, max: 7200, step: 'any', value: String(+p.duration.toFixed(4)) }), fr = h('input', { type: 'number', min: 1, step: 1 });
+  const note = h('p', { class: 'hint' }), warn = h('p', { class: 'warnbox' }), fit = h('button', { onclick: () => { const g = fitTarget(w.target, +dur.value || p.duration); rate.value = String(w.fps = g.fps); fr.value = g.frames; dur.value = +(g.frames / g.fps).toFixed(4); check(); } }, 'Fit length and frame rate');
+  const check = () => { const g = TARGETS[w.target], bad = targetIssues(p, +dur.value || 0, w.fps, w.target); note.textContent = g.note || ''; warn.textContent = bad.join(' '); fit.hidden = !g.fps || !bad.length; };
+  const toF = () => { fr.value = Math.max(1, Math.ceil(dur.value * w.fps - 1e-3)); check(); };
+  const rate = select([12, 15, 16, 24, 25, 30, 48, 50, 60].map((x) => [String(x), `${x} fps`]), String(w.fps), (v) => { w.fps = +v; toF(); }, 'Frame rate'); dur.oninput = toF; fr.oninput = () => { dur.value = +(fr.value / w.fps).toFixed(4); check(); };
+  const d = dialog('Shot settings', h('div', { class: 'form' }, field('Video model', select(Object.entries(TARGETS).map(([k, g]) => [k, g.label]), w.target, (v) => { w.target = v; check(); }, 'Video model')), note, field('Length in seconds', dur), field('Length in frames', fr), field('Frame rate', rate),
+    field('Frame', select([['l', 'Landscape 1280 × 720'], ['p', 'Portrait 720 × 1280']], w.o, (v) => { w.o = v; }, 'Frame')), warn, h('div', {}, fit), p.shots.length > 1 && h('p', { class: 'hint' }, 'Length is for this shot. The other settings apply to every shot.')),
+  [h('button', { onclick: () => d.close() }, 'Cancel'), h('button', { class: 'pri', onclick: () => {
+    let v = parseFloat(dur.value); if (!(v >= 0.05 && v <= 7200)) return dur.focus(); if (Math.abs(v * w.fps - Math.round(v * w.fps)) < 0.01) v = Math.round(v * w.fps) / w.fps;
+    stop(); p.target = w.target; p.fps = w.fps; [p.width, p.height] = w.o === 'l' ? [1280, 720] : [720, 1280]; d.close(); setLength(v);
+  } }, 'Apply')]); toF();
+}
+function promptDialog() {
+  stop(); const box = h('textarea', { 'aria-label': 'Prompt', spellcheck: false }); box.value = describe(stage); emit('redraw');
+  const d = dialog('Prompt for this shot', [h('p', { class: 'hint' }, 'Written from your layer names and keyframes. Add the look, setting and characters, then paste it next to the video.'), box], [h('button', { onclick: () => d.close() }, 'Close'), h('button', { onclick: async () => { const to = await pick(baseName() + ' prompt.txt', 'txt'); if (to) await saveTo(to, new Blob([box.value], { type: 'text/plain' }), `Saved ${to.name}.`); } }, 'Save as text…'), h('button', { class: 'pri', onclick: async () => { try { await navigator.clipboard.writeText(box.value); } catch { box.select(); document.execCommand('copy'); } toast('Prompt copied.'); } }, 'Copy')]);
+}
+const want = { full: true, clean: false, depth: false, stills: false, prompt: false };
+function exportDialog() {
+  stop(); const p = S.project, N = frameCount(p); let rate = 'standard', all = false; const auto = stage.autoDepth(); emit('redraw');
+  const num = (v, o) => h('input', { type: 'number', value: String(v), ...o }), a = num(0, { min: 0, max: N - 1 }), b = num(N - 1, { min: 0, max: N - 1 }), near = num(auto.near, { min: 0.05, step: 'any' }), far = num(auto.far, { min: 0.2, step: 'any' }), info = h('p', { class: 'hint' }), warn = h('p', { class: 'warnbox' });
+  const f = (l, c) => h('label', { class: 'f' }, h('span', {}, l), c), ra = f('First frame', a), rb = f('Last frame', b), rn = f('White at (m)', near), rf = f('Black at (m)', far);
+  const range = () => { const x = clamp(Math.round(+a.value || 0), 0, N - 1), y = clamp(Math.round(+b.value || 0), x, N - 1); return [x, y + 1]; };
+  const show = () => {
+    const [x, y] = range(), vids = ['full', 'clean', 'depth'].filter((k) => want[k]).length; let s = (y - x) / p.fps, bad = targetIssues(p, s); if (all) { s = 0; bad = []; eachShot((q, i) => { s += Math.ceil(q.duration * p.fps - 1e-6) / p.fps; targetIssues(p, q.duration).forEach((m) => bad.push(`${p.shots[i].name}: ${m}`)); }); }
+    ra.hidden = rb.hidden = all; rn.hidden = rf.hidden = !want.depth || all; go.disabled = !Object.values(want).some(Boolean); warn.textContent = bad.join(' ');
+    info.textContent = `${p.width}×${p.height} H.264, ${p.fps} fps, ${+s.toFixed(2)} s in total${vids ? `. At most about ${Math.max(0.1, (RATES[rate] * s * vids) / 8e6).toFixed(1)} MB of video` : ''}.`;
+  };
+  const tick = (k, label, more) => { const i = h('input', { type: 'checkbox', onchange: () => { want[k] = i.checked; show(); } }); i.checked = want[k]; return h('label', { class: 'check' }, i, h('span', {}, label, more && h('small', {}, more))); };
+  const go = h('button', { class: 'pri', onclick: async () => {
+    const [from, to] = range(), kinds = Object.keys(want).filter((k) => want[k]), one = !all && kinds.length === 1 && kinds[0] !== 'stills'; let out = null, dir = null;
+    if (one) { out = await pick(baseName() + (kinds[0] === 'prompt' ? ' prompt.txt' : tagOf[kinds[0]] + '.mp4'), kinds[0] === 'prompt' ? 'txt' : 'mp4'); if (!out) return; } else { dir = await pickFolder(); if (!dir) return; }
+    d.close(); runExport({ kinds, all, from, to, bitrate: RATES[rate], out, dir, depth: { near: +near.value || auto.near, far: +far.value || auto.far } });
+  } }, 'Export…');
+  for (const i of [a, b, near, far]) i.oninput = show;
+  const d = dialog('Export', h('div', { class: 'form' }, h('div', { class: 'checks' }, tick('full', 'Blockout video', 'With labels and grid. The reference clip is never included'), tick('clean', 'Clean video', 'No labels or grid'), tick('depth', 'Depth video', 'Near is white, far is black. For depth-controlled workflows such as Wan VACE'), tick('stills', 'First and last frame', 'PNG stills, for models that take start and end images'), tick('prompt', 'Prompt', 'A text description of the movement')),
+    p.shots.length > 1 && f('Shots', select([['one', p.shots[p.cur].name], ['all', `All ${p.shots.length} shots`]], 'one', (v) => { all = v === 'all'; show(); }, 'Shots')), ra, rb, rn, rf, f('Quality', select([['draft', 'Draft (4 Mbps)'], ['standard', 'Standard (10 Mbps)'], ['high', 'High (20 Mbps)']], rate, (v) => { rate = v; show(); }, 'Quality')), info, warn), [h('button', { onclick: () => d.close() }, 'Cancel'), go]); show();
+}
+async function runExport({ kinds, all, from, to, bitrate, out, dir, depth }) {
+  const p = S.project, ac = new AbortController(), bar = h('progress', { max: 1, value: 0 }), txt = h('p', { class: 'hint' }, 'Starting…'), pv = h('canvas', { class: 'pv', width: p.width / 2, height: p.height / 2 }), g = pv.getContext('2d');
+  const d = dialog('Exporting', [pv, bar, txt], [h('button', { onclick: () => ac.abort() }, 'Cancel export')]); d.addEventListener('cancel', (e) => { e.preventDefault(); ac.abort(); });
+  const home = { cur: p.cur, t: S.t, sel: S.sel }, jobs = []; for (let i = 0; i < p.shots.length; i++) if (all || i === p.cur) for (const k of kinds) jobs.push([i, k]);
+  let n = 0, file = null, big = false, last = ''; exporting = true;
+  try {
+    for (const [i, k] of jobs) {
+      if (ac.signal.aborted) throw new DOMException('Export cancelled', 'AbortError');
+      openShot(i); await modelsReady(p.layers.filter((l) => l.type === 'model' && l.opts.asset).map((l) => l.opts.asset)); stage.sync(); n++; big = false;
+      const A = all ? 0 : from, B = all ? frameCount(p) : to, name = (x) => out || dir.file(baseName() + x);
+      if (k === 'stills') { for (const [fr, x] of [[A, '_first.png'], [B - 1, '_last.png']]) { file = await name(x); await file.write(await frameBlob(fr / p.fps, 'full')); last = file.name; } continue; }
+      if (k === 'prompt') { file = await name(' prompt.txt'); await file.write(new Blob([describe(stage)], { type: 'text/plain' })); last = file.name; continue; }
+      file = await name(tagOf[k] + '.mp4'); last = file.name; const t0 = performance.now(); big = !!file.handle && (bitrate * (B - A)) / p.fps / 8 > 300e6; // long exports go straight to disk
+      const blob = await exportMp4(stage, { from: A, to: B, bitrate, handle: big ? file.handle : null, pass: k, depth: all ? null : depth, signal: ac.signal, onProgress: (q, N, cv) => { bar.value = (n - 1 + q / N) / jobs.length; const s = (performance.now() - t0) / 1000; txt.textContent = `${file.name}: frame ${q} of ${N}, about ${Math.ceil((s / q) * (N - q))} s left${jobs.length > 1 ? ` (${n} of ${jobs.length})` : ''}`; g.drawImage(cv, 0, 0, pv.width, pv.height); } });
+      if (blob) await file.write(blob);
+    }
+    file = null; toast(dir ? `Exported everything to ${dir.name}.` : `Exported ${last}.`);
+  } catch (e) { if (file) await file.discard(big); toast(e.name === 'AbortError' ? `Export cancelled.${dir && n > 1 ? ' Files already finished were kept.' : ''}` : 'Export failed. ' + e.message, e.name !== 'AbortError'); } finally {
+    openShot(home.cur); S.t = home.t; S.sel = home.sel; exporting = false; d.close(); emit('structure');
+  }
+}
+function help() {
+  const rows = [['Space', 'Play or pause'], ['← →', 'Step one frame (Shift: ten)'], ['Home / End', 'First or last frame'], ['J / K', 'Previous or next keyframe'], ['V / C', 'Select tool / Camera tool'], ['P A R S T', 'Show position, aim, rotation, scale, opacity'], ['U', 'Show animated properties'], ['F9', 'Easy ease selected keyframes'], ['[ ]', 'Move layer start or end to playhead'], ['Alt+[ ]', 'Trim layer to playhead'], ['Ctrl+D', 'Duplicate layer'], ['Ctrl+Shift+D', 'Split layer'], ['Ctrl+C / V', 'Copy or paste keyframes or layers'], ['Ctrl+Z / Shift+Z', 'Undo or redo'], ['M', 'Add a marker (also while playing)'], ['F', 'Fit 3D views'], ['Del', 'Delete keyframes or layers']];
+  const m = [['Drag an object', 'Moves it. In perspective and the program monitor it slides on the floor; hold Shift to lift it.'], ['Drag an arrow', 'Moves along one axis. Hold Ctrl to snap to 0.25 m.'], ['Yellow dot (Top view)', 'Turns the object. Hold Shift to snap to 15°.'], ['Pink diamond', 'Where the camera or light is aimed.'], ['Camera tool, program monitor', 'Drag to orbit, right-drag to dolly, Shift-drag to truck, wheel to dolly, Alt+wheel to zoom the lens.'], ['3D views', 'Wheel zooms. Drag empty space to pan, or to orbit in Perspective.'], ['Timeline', 'Ctrl+wheel zooms, Shift+wheel scrolls. Right-click keyframes to change easing. Keyframes and bars snap to markers.'], ['Shots', 'Click a tab to open a shot, right-click it for more. Right-click a layer to copy it to the other shots.'], ['Any number', 'Drag to change, click to type. Shift is faster, Ctrl is finer.']];
+  const d = dialog('Controls', h('div', { class: 'help' }, h('dl', {}, rows.map(([k, v]) => [h('dt', {}, h('kbd', {}, k)), h('dd', {}, v)])), h('dl', { class: 'wide' }, m.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))), [h('button', { class: 'pri', onclick: () => d.close() }, 'Close')]);
+}
+
+// ---- top bar and transport ----
+const under = (e, items) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.left, r.bottom + 2, items); };
+$('mfile').onclick = (e) => under(e, [{ label: 'New project', run: () => confirmReplace('New project', () => loadProject(emptyProject())) }, { label: 'Load demo shot', run: () => confirmReplace('Load demo shot', () => loadProject(demoProject())) }, '-', { label: 'Open project…', key: 'Ctrl+O', run: () => $('file').click() }, { label: 'Save project…', key: 'Ctrl+S', run: save }, '-', { label: 'Open reference clip…', run: () => $('vfile').click() }, { label: 'Import 3D model…', run: () => { swapping = null; $('gfile').click(); } }, '-', { label: 'Save first and last frame…', run: firstLast }, { label: 'Export…', key: 'Ctrl+M', run: exportDialog }]);
+$('mglb').onclick = () => { swapping = null; $('gfile').click(); }; $('tref').onclick = () => showRef($('pref').hidden); $('refx').onclick = () => showRef(false); $('prompt').onclick = promptDialog; $('mark').onclick = addMarker;
+const setPass = (k) => { S.pass = k; if (k === 'depth') { stop(); const r = stage.autoDepth(); stage.setDepthRange(r.near, r.far); } [...$('passes').children].forEach((x) => x.setAttribute('aria-pressed', x.dataset.k === k)); emit('redraw'); };
+$('passes').append(...[['full', 'Blockout', 'What you are building'], ['clean', 'Clean', 'Without labels or grid'], ['depth', 'Depth', 'Near is white, far is black']].map(([k, n, t]) => h('button', { 'data-k': k, title: t, 'aria-pressed': k === 'full', onclick: () => setPass(k) }, n)));
+on('history', () => { if (S.pass === 'depth') { const r = stage.autoDepth(); stage.setDepthRange(r.near, r.far); emit('redraw'); } });
+document.querySelectorAll('[data-add]').forEach((b) => { b.onclick = () => add(b.dataset.add); });
+$('mshape').onclick = (e) => under(e, Object.entries(SHAPES).map(([k, n]) => ({ label: n, run: () => add(k) })));
+$('mlight').onclick = (e) => under(e, [{ label: 'Sun', run: () => add('sun') }, { label: 'Spot light', run: () => add('spot') }, { label: 'Point light', run: () => add('point') }]);
+$('pname').onchange = (e) => { S.project.name = e.target.value.trim() || 'Untitled shot'; commit(); };
+$('spec').onclick = shotSettings; $('export').onclick = exportDialog; $('help').onclick = help;
+$('undo').append(icon('undo')); $('redo').append(icon('redo')); $('undo').onclick = () => undo(-1); $('redo').onclick = () => undo(1);
+const tool = (t) => { S.tool = t; $('tsel').setAttribute('aria-pressed', t === 'select'); $('tcam').setAttribute('aria-pressed', t === 'camera'); $('phint').textContent = t === 'camera' ? 'Drag to orbit, right-drag to dolly, Shift-drag to truck, Alt+wheel for lens' : ''; emit('redraw'); };
+$('tsel').prepend(icon('cursor')); $('tcam').prepend(icon('camera')); $('tsel').onclick = () => tool('select'); $('tcam').onclick = () => tool('camera');
+const toggle = (id, key) => { $(id).onclick = () => { S[key] = !S[key]; $(id).setAttribute('aria-pressed', S[key]); emit('redraw'); }; }; toggle('auto', 'autoKey'); toggle('loop', 'loop'); toggle('guides', 'guides');
+for (const [id, ic, fn] of [['first', 'first', () => setTime(0)], ['back', 'prev', () => setTime(S.t - 1 / S.project.fps)], ['play', 'play', play], ['fwd', 'next', () => setTime(S.t + 1 / S.project.fps)], ['last', 'last', () => setTime(lastT())], ['loop', 'loop'], ['guides', 'guides'], ['still', 'still']]) { $(id).append(icon(ic, id === 'play' ? 16 : 14)); if (fn) $(id).onclick = () => { if (id !== 'play') stop(); fn(); }; }
+$('still').onclick = (e) => under(e, [{ label: 'Save this frame…', run: still }, { label: 'Save first and last frame…', run: firstLast }]);
+$('tc').onclick = () => { stop(); const i = h('input', { value: String(Math.round(S.t * S.project.fps)), 'aria-label': 'Go to frame', class: 'numedit' }), d = dialog('Go to frame', h('label', { class: 'f' }, h('span', {}, 'Frame'), i), [h('button', { class: 'pri', onclick: () => go() }, 'Go')]); const go = () => { const n = +i.value; d.close(); if (Number.isFinite(n)) setTime(n / S.project.fps); }; i.onkeydown = (e) => { if (e.key === 'Enter') go(); }; i.select(); };
+views.forEach((v, i) => { $('vh' + i).append(select(VIEW_MODES, v.mode, (m) => v.setMode(m), 'View angle'), h('button', { class: 'ib', title: 'Fit view (F)', 'aria-label': 'Fit view', onclick: () => v.fit() }, icon('frame'))); });
+const one = h('button', { class: 'ib txtb', title: 'Show one or two views', onclick: () => { const s = $('views').classList.toggle('single'); one.textContent = s ? '1 view' : '2 views'; emit('redraw'); } }, '2 views'); $('vh0').append(one);
+for (const [e, n] of [['linear', 'Linear'], ['ease', 'Ease'], ['easeIn', 'Ease in'], ['easeOut', 'Ease out'], ['smooth', 'Smooth'], ['hold', 'Hold']]) $('eases').append(h('button', { class: 'eb', title: `Set selected keyframes to ${n.toLowerCase()}`, onclick: () => { if (!tl.ease(e)) toast('Select one or more keyframes first.'); } }, h('i', { class: `kg k-${e}` }), n));
+$('zin').onclick = () => tl.zoom(1.4); $('zout').onclick = () => tl.zoom(1 / 1.4); $('zfit').onclick = () => tl.fit();
+
+// ---- panel resizing ----
+for (const s of document.querySelectorAll('.split')) s.addEventListener('pointerdown', (e) => {
+  const k = s.dataset.k, root = document.documentElement, v0 = parseFloat(getComputedStyle(root).getPropertyValue('--' + k));
+  drag(e, (_, dx, dy) => { const up = k === 'th' || k === 'rh', d = up ? -dy : k === 'vw' ? -dx : dx, max = k === 'rh' ? $('lcol').clientHeight - 90 : k === 'th' ? innerHeight * 0.72 : innerWidth * 0.45; root.style.setProperty('--' + k, clamp(v0 + d, up ? 150 : 220, max) + 'px'); emit('redraw'); });
+});
+
+// ---- keyboard ----
+addEventListener('keydown', (e) => {
+  if (exporting || document.querySelector('dialog[open]') || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !['range', 'checkbox', 'color'].includes(e.target.type)) return;
+  const c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), f = 1 / S.project.fps; let hit = true;
+  if (c && k === 'z') undo(e.shiftKey ? 1 : -1); else if (c && k === 'y') undo(1); else if (c && k === 's') save(); else if (c && k === 'o') $('file').click(); else if (c && k === 'm') exportDialog();
+  else if (c && k === 'd') e.shiftKey ? split() : duplicate();
+  else if (c && k === 'c') { if (tl.copy()) clip = null; else { clip = selected().map((l) => structuredClone(l)); if (clip.length) toast('Layer copied.'); } } else if (c && k === 'v') { if (clip?.length) duplicate(clip); else tl.paste(); } else if (c && k === 'a') { if (S.sel.length === 1 && S.selKeys.size) for (const p of Object.values(selected()[0].props)) p.keys.forEach((x) => S.selKeys.add(x.id)); else S.sel = S.project.layers.filter((l) => l.type !== 'env').map((l) => l.id); emit('structure'); } else if (c) hit = false;
+  else if (k === ' ') play(); else if (k === 'home') { stop(); setTime(0); } else if (k === 'end') { stop(); setTime(lastT()); } else if (k === 'arrowleft' || k === 'pageup') { stop(); setTime(S.t - f * (e.shiftKey ? 10 : 1)); } else if (k === 'arrowright' || k === 'pagedown') { stop(); setTime(S.t + f * (e.shiftKey ? 10 : 1)); }
+  else if (k === 'j') stepKey(-1); else if (k === 'k') stepKey(1); else if (k === 'v') tool('select'); else if (k === 'c') tool('camera'); else if (k === 'm') addMarker(); else if (k === 'f') views.forEach((v) => v.fit());
+  else if (e.code === 'BracketLeft') e.altKey ? trim('in') : moveTo('in'); else if (e.code === 'BracketRight') e.altKey ? trim('out') : moveTo('out');
+  else if (k === 'p') reveal(['position']); else if (k === 'a') reveal(['poi']); else if (k === 'r') reveal(['rotation']); else if (k === 's') reveal(['scale']); else if (k === 't') reveal(['opacity', 'intensity', 'ambient']); else if (k === 'u') reveal('keyed');
+  else if (k === 'f9') { if (!tl.ease(e.shiftKey ? 'easeIn' : 'ease')) toast('Select one or more keyframes first.'); } else if (k === 'delete' || k === 'backspace') { if (!tl.del()) remove(); } else if (k === 'escape') { if (S.selKeys.size) { S.selKeys.clear(); emit('structure'); } else setSel([]); } else if (k === '?') help(); else hit = false;
+  if (hit) e.preventDefault();
+});
+
+// ---- start ----
+let start = null;
+try { const s = localStorage.getItem('blockout-autosave'); if (s) start = validateProject(JSON.parse(s)); } catch { /* fall back to the demo */ }
+loadProject(start || demoProject());
+if (!start) S.sel = [S.project.layers[0].id];
+flush(); views.forEach((v) => v.fit()); requestAnimationFrame(loop);
+{ const keep = modelIds(); eachShot((d) => d.ref && keep.add(d.ref.asset)); tidyAssets(keep); }
+window.blockout = { ref, describe, useClip, useModel, newShot, goShot, eachShot, runExport, frameBlob, setPass, setLength, open, targetIssues, fitTarget, refAt, copyToShots, flush, S, stage, exportMp4, frameCount, views, program, tl, setTime, setVal, addKey, val, edited, loadProject, demoProject, emptyProject, validateProject, add };
