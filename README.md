@@ -2,11 +2,21 @@
 
 A 3D motion blockout maker for directing video models such as Seedance and Wan. Build a simple grey scene, keyframe the camera, people, objects, lens and lights, then export a 720p MP4 to use as a motion reference.
 
-## Sample
+## Samples
+
+Each shows a 5-second blockout on the left and the 720p render that Happy Wan made from it on the right. The previews have no sound.
+
+### Detective
 
 [![Grey blockout on the left, the finished cyberpunk detective scene on the right](samples/detective-side-by-side.gif)](samples/detective-side-by-side.mp4?raw=true)
 
-A 5-second blockout on the left, and the 720p render that Happy Wan made from it on the right. The preview has no sound: [get the full video](samples/detective-side-by-side.mp4?raw=true).
+[Get the full video](samples/detective-side-by-side.mp4?raw=true)
+
+### Ninja rooftop chase
+
+[![Grey blockout on the left, two ninjas chasing across rooftops at dusk on the right](samples/ninja-chase-side-by-side.gif)](samples/ninja-chase-side-by-side.mp4?raw=true)
+
+One continuous shot with six fast camera moves. [Get the full video](samples/ninja-chase-side-by-side.mp4?raw=true), or open the [project file](samples/ninja-chase.blockout.json) in Blockout Studio.
 
 ## Run it
 
