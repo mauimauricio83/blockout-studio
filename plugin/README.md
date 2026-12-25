@@ -5,7 +5,7 @@ Lets Claude build, preview and export 3D blockouts in [Blockout Studio](https://
 Needs Windows, [Node.js](https://nodejs.org) 22 or later, and Blockout Studio: download `dist/Blockout Studio.exe` from the repository and open it once.
 
 ```
-claude plugin marketplace add mauimauricio83/blockout-studio
+claude plugin marketplace add mauimauricio83/blockout-studio --sparse .claude-plugin plugin
 claude plugin install blockout-studio@blockout-studio
 ```
 

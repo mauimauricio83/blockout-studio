@@ -63,7 +63,7 @@ Download [`dist/Blockout Studio.exe`](dist/Blockout%20Studio.exe) and open it. I
 [`plugin/`](plugin) connects Blockout Studio to Claude Code on Windows. Claude can build a scene from a description, look at frames of it, capture motion from a clip and export the video, then take it on to Seedance, Wan or another model through the Higgsfield connector. It asks before each paid render.
 
 ```
-claude plugin marketplace add mauimauricio83/blockout-studio
+claude plugin marketplace add mauimauricio83/blockout-studio --sparse .claude-plugin plugin
 claude plugin install blockout-studio@blockout-studio
 ```
 
