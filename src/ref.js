@@ -63,7 +63,7 @@ export class Reference {
   }
   removeRow() {
     const r = this.clip;
-    return h('div', { class: 'row rbtn' }, !this.missing && h('button', { title: 'Make the shot exactly as long as this clip', onclick: () => { const D = S.project.duration = Math.max(1 / S.project.fps, Math.round((r.in + (r.dur - r.trim) / r.speed) * S.project.fps) / S.project.fps); r.out = null; emit('duration', D); } }, 'Match shot length'), !this.missing && h('button', { onclick: this.pickFile }, 'Replace…'), h('button', { onclick: () => { S.project.ref = null; edited(); } }, 'Remove'));
+    return h('div', { class: 'row rbtn' }, !this.missing && h('button', { title: 'Make the shot exactly as long as this clip', onclick: () => { const D = S.project.duration = Math.max(1 / S.project.fps, Math.round((r.in + (r.dur - r.trim) / r.speed) * S.project.fps) / S.project.fps); r.out = null; emit('duration', D); } }, 'Match shot length'), !this.missing && h('button', { title: 'Turn the movement in this clip into keyframes', onclick: () => emit('mocap') }, 'Capture motion…'), !this.missing && h('button', { onclick: this.pickFile }, 'Replace…'), h('button', { onclick: () => { S.project.ref = null; edited(); } }, 'Remove'));
   }
   seek(t) { const v = this.video; this.want = t; if (this.busy) return; if (Math.abs(v.currentTime - t) < 0.002) return; this.busy = true; v.currentTime = t; }
   time() { // keep the clip on the playhead

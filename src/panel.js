@@ -77,7 +77,8 @@ export class Panel {
       r.Light = [this.chk(l, 'shadow', 'Cast shadows'), o.kind !== 'sun' && h('div', { class: 'hint' }, '100% fully lights a surface 4 m away.')];
     } else if (l.type === 'person') {
       r['Pose^'] = [h('div', { class: 'pgrid three' }, Object.keys(POSES).map((k) => h('button', { onclick: () => setPose(l, k, po.blend && po.dur) }, k))),
-        h('div', { class: 'row' }, check('Move into the pose over the preset length', po.blend, (v) => { po.blend = v; }))];
+        h('div', { class: 'row' }, check('Move into the pose over the preset length', po.blend, (v) => { po.blend = v; })),
+        h('div', { class: 'row' }, h('button', { class: 'wide', title: 'Read the movement of a person in the reference clip', onclick: () => emit('mocap', l) }, 'Capture motion from the reference clip…'))];
       r.Object = [this.sel(l, 'body', 'Body', [['posable', 'Posable (arms and legs)'], ['block', 'Simple block']]), this.opt(l, 'height', 'Height', { min: 0.3, max: 10 }), ...this.label(l), this.chk(l, 'autoOrient', 'Face direction of travel'), o.body === 'posable' && this.chk(l, 'gait', 'Walk or run while moving'), this.chk(l, 'grid', 'Grid on surface')];
     } else if (l.type === 'model') {
       r.Object = [this.row('File', h('span', { class: 'fn', title: o.file }, o.file || 'Missing')), h('div', { class: 'row' }, h('span', { class: 'grow' }), h('button', { onclick: () => emit('swapmodel', l) }, 'Replace file…')),

@@ -12,7 +12,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Blockout Studio")]
 [assembly: AssemblyProduct("Blockout Studio")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 
 static class Launcher {
   const string Name = "Blockout Studio";

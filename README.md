@@ -22,13 +22,14 @@ One continuous shot with six fast camera moves. [Get the full video](samples/nin
 
 Download [`dist/Blockout Studio.exe`](dist/Blockout%20Studio.exe) and open it. It is one self-contained file for 64-bit Windows: there is nothing to install, and it works offline. It is not code-signed, so Windows may show a warning the first time.
 
-`dist/Blockout Studio.html` is the same app as a single page for Chrome or Edge.
+`dist/Blockout Studio.html` is the same app as a single page for Chrome or Edge. Motion capture there also needs `mocap.js` in the same folder, which the build below makes (it is too large to keep here).
 
 ## What it does
 
 - Timeline with keyframes and easing, program monitor, effect controls, and top and side 3D views
 - Posable people with 16 poses and automatic walking and running
 - Reference clip panel that follows the timeline, with markers and a see-through overlay (never exported)
+- Motion capture from the reference clip: reads one person at a time (click the one you want if there are several) and writes editable keyframes for the body and the path across the floor. It works best with the full body in view and a camera that stays still. If the legs leave the picture while someone walks, a matching walk is filled in. If the camera moves, the path is relative to it. Jumps, fingers and faces are not captured, and the path is an estimate
 - Several shots per project, continued from the last frame or duplicated
 - Exports: blockout, clean (no labels or grid) and depth video, first and last frame, and a text prompt
 - Presets and warnings for Seedance 2.0, Wan VACE and Wan 5B. Their limits come from third-party sources, so check them against the service you use
@@ -46,7 +47,9 @@ npm run build
 npm run build:exe
 ```
 
-`build:exe` needs two downloads that are not in this repository, placed in `vendor/`:
+Motion capture needs one download that is not in this repository: save [pose_landmarker_heavy.task](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task) (30 MB, by Google) as `vendor/mediapipe/pose_landmarker_heavy.task`. The tracker is [MediaPipe](https://github.com/google-ai-edge/mediapipe), Apache 2.0.
+
+`build:exe` needs two more downloads that are not in this repository, placed in `vendor/`:
 
 - `electron.zip`: Electron 33.4.11, `electron-v33.4.11-win32-x64.zip` from the [Electron releases](https://github.com/electron/electron/releases/tag/v33.4.11). The build checks its SHA-256
 - `rcedit-x64.exe` from the [rcedit releases](https://github.com/electron/rcedit/releases)
