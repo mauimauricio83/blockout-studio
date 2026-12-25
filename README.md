@@ -4,19 +4,53 @@ A 3D motion blockout maker for directing video models such as Seedance and Wan. 
 
 ## Samples
 
-Each shows a 5-second blockout on the left and the 720p render that Happy Wan made from it on the right. The previews have no sound.
+The previews have no sound.
 
-### Detective
+### Blockout to finished shot
+
+Each shows a 5-second blockout on the left and the 720p render that Happy Wan made from it on the right.
+
+#### Detective
 
 [![Grey blockout on the left, the finished cyberpunk detective scene on the right](samples/detective-side-by-side.gif)](samples/detective-side-by-side.mp4?raw=true)
 
 [Get the full video](samples/detective-side-by-side.mp4?raw=true)
 
-### Ninja rooftop chase
+#### Ninja rooftop chase
 
 [![Grey blockout on the left, two ninjas chasing across rooftops at dusk on the right](samples/ninja-chase-side-by-side.gif)](samples/ninja-chase-side-by-side.mp4?raw=true)
 
 One continuous shot with six fast camera moves. [Get the full video](samples/ninja-chase-side-by-side.mp4?raw=true), or open the [project file](samples/ninja-chase.blockout.json) in Blockout Studio.
+
+#### Couple, captured from a clip
+
+[![Grey blockout of a couple walking on the left, the same walk in a neon cyberpunk street on the right](samples/couple-cyberpunk-side-by-side.gif)](samples/couple-cyberpunk-side-by-side.mp4?raw=true)
+
+The blockout was captured from a video of a couple walking, then used to direct a new scene. [Get the full video](samples/couple-cyberpunk-side-by-side.mp4?raw=true).
+
+### Clip to blockout
+
+Each shows a clip on the left and the blockout that motion capture and camera tracking made from it on the right, with nothing adjusted by hand.
+
+#### Runner, moving camera
+
+[![A runner filmed from a moving camera on the left, the captured blockout on the right](samples/runner-side-by-side.gif)](samples/runner-side-by-side.mp4?raw=true)
+
+Arms and legs off: the built-in run is used. [Get the full video](samples/runner-side-by-side.mp4?raw=true)
+
+[![The same runner on the left, the blockout with captured arms and legs on the right](samples/runner-limbs-side-by-side.gif)](samples/runner-limbs-side-by-side.mp4?raw=true)
+
+Arms and legs captured from the clip. [Get the full video](samples/runner-limbs-side-by-side.mp4?raw=true)
+
+#### Two runners on a bridge
+
+[![Two people running across a bridge on the left, both captured in one blockout on the right](samples/bridge-runners-side-by-side.gif)](samples/bridge-runners-side-by-side.mp4?raw=true)
+
+Two people captured one after the other in the same space, arms and legs off. [Get the full video](samples/bridge-runners-side-by-side.mp4?raw=true)
+
+[![The same two runners on the left, the blockout with captured arms and legs on the right](samples/bridge-runners-limbs-side-by-side.gif)](samples/bridge-runners-limbs-side-by-side.mp4?raw=true)
+
+Arms and legs captured from the clip. [Get the full video](samples/bridge-runners-limbs-side-by-side.mp4?raw=true)
 
 ## Run it
 
@@ -24,12 +58,23 @@ Download [`dist/Blockout Studio.exe`](dist/Blockout%20Studio.exe) and open it. I
 
 `dist/Blockout Studio.html` is the same app as a single page for Chrome or Edge. Motion capture there also needs `mocap.js` in the same folder, which the build below makes (it is too large to keep here).
 
+## Use it from Claude
+
+[`plugin/`](plugin) connects Blockout Studio to Claude Code on Windows. Claude can build a scene from a description, look at frames of it, capture motion from a clip and export the video, then take it on to Seedance, Wan or another model through the Higgsfield connector. It asks before each paid render.
+
+```
+claude plugin marketplace add mauimauricio83/blockout-studio
+claude plugin install blockout-studio@blockout-studio
+```
+
+It needs [Node.js](https://nodejs.org) 22 or later, and Blockout Studio opened once on the same computer.
+
 ## What it does
 
 - Timeline with keyframes and easing, program monitor, effect controls, and top and side 3D views
 - Posable people with 16 poses and automatic walking and running
 - Reference clip panel that follows the timeline, with markers and a see-through overlay (never exported)
-- Motion capture from the reference clip: reads one person at a time (click the one you want if there are several) and writes editable keyframes for the path across the floor, the direction they face, the lean of the body and the head. Arms and legs use the built-in walk by default; tick "Track arms and legs too" to read them from the clip, which can be jittery. Works best with the full body in view. Jumps, fingers and faces are not captured, and the path is an estimate
+- Motion capture from the reference clip: reads one person at a time (click the one you want if there are several) and writes editable keyframes for the path across the floor, the direction they face, the lean of the body and the head. Arms and legs use the built-in walk by default; tick "Track arms and legs too" to read them from the clip, which can be jittery. Running is recognised from the bend of the knees and arms, also in slow motion. Several people from one clip share the same space. Works best with the full body in view. Jumps, fingers and faces are not captured, and the path is an estimate
 - Camera tracking from the reference clip: follows fixed points in the background, works out the lens, and copies the camera's pan, tilt and travel to the shot camera, smoothed or with its handheld shake. Use it with a person or on its own. It needs some fixed detail in the background, a single shot without cuts, and a lens that does not zoom. Its size in metres is an estimate
 - Several shots per project, continued from the last frame or duplicated
 - Exports: blockout, clean (no labels or grid) and depth video, first and last frame, and a text prompt

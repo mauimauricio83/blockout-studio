@@ -53,12 +53,12 @@ async function run(stage, to) {
     else if (shot) { ahead.applyQuaternion(stage.nodes.get(shot.id).root.getWorldQuaternion(new THREE.Quaternion())).setY(0); if (ahead.length() < 0.05) ahead.set(0, 0, -1); ahead.normalize(); eye = new THREE.Vector3().setFromMatrixPosition(stage.nodes.get(shot.id).root.matrixWorld); }
     if (!cm && opt.dir !== 'camera') ahead.set(0, 0, -1); right = new THREE.Vector3().crossVectors(ahead, new THREE.Vector3(0, 1, 0));
     const lens = cm?.lens || +opt.lens || 28, clipPlace = cm || (opt.start === 'clip' && opt.dir === 'camera' && opt.move === 'travel');
-    const sol = solo ? solveCameraOnly(cm, { up: eye ? Math.max(0.2, eye.y) : 1.5, right, ahead }) : solve(m, { fps: p.fps, lens, height: l.opts.height, right, ahead, cam: cm, limbs: opt.limbs }), said = [];
+    const sol = solo ? solveCameraOnly(cm, { up: eye ? Math.max(0.2, eye.y) : 1.5, right, ahead }) : solve(m, { fps: p.fps, lens, height: l.opts.height, right, ahead, cam: cm, limbs: opt.limbs, space: have?.space }), said = [];
     // Copy the camera, unless an earlier capture already did and it may have been adjusted since.
     if (cm && !(have && shot?.props.rotation.keys.length)) {
       if (mv.still && solo) said.push('The clip was filmed with a still camera, so there is no move to copy.');
       else { if (!shot) { shot = makeLayer('camera', {}); p.layers.unshift(shot); } eye ||= new THREE.Vector3(0, 1.5, 6); const n = applyCamera(shot, sol.camera, { from, early: cm.early, lens, eye, smoothing: opt.cam === 'exact' ? 0.04 : 0.35, detail: opt.detail }); said.push(mv.still ? `${shot.name} now matches the clip's still camera.` : `${shot.name} follows the clip's camera: ${n} keyframes, ${cm.travels ? 'turning and travelling' : `turning ${Math.round(mv.turn)}° on the spot`}.`); }
-      known = { id, cm, ahead: ahead.clone(), eye: eye?.clone(), layer: shot?.id };
+      known = { id, cm, space: sol.space, ahead: ahead.clone(), eye: eye?.clone(), layer: shot?.id };
     }
     let count = 0; if (l) { if (!layerById(l.id)) p.layers.unshift(l); count = applyMotion(l, sol, { from, travel: opt.move === 'travel', detail: opt.detail, keepFacing: !cm && opt.dir === 'keep', origin: clipPlace && eye && [eye.x, eye.z], limbs: opt.limbs }); setSel([l.id]); } else if (shot) setSel([shot.id]);
     edited(); emit('time');
