@@ -2,6 +2,10 @@
 
 A 3D motion blockout maker for directing video models such as Seedance and Wan. Build a simple grey scene, keyframe the camera, people, objects, lens and lights, then export a 720p MP4 to use as a motion reference.
 
+## Sample
+
+[Detective, side by side](samples/detective-side-by-side.mp4): a 5-second blockout on the left, and the 720p render that Happy Wan made from it on the right.
+
 ## Run it
 
 Download [`dist/Blockout Studio.exe`](dist/Blockout%20Studio.exe) and open it. It is one self-contained file for 64-bit Windows: there is nothing to install, and it works offline. It is not code-signed, so Windows may show a warning the first time.
