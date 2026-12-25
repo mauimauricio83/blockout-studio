@@ -18,11 +18,25 @@ Layout: metres, seconds, y up. The default camera stands at z = 7 looking toward
 
 What works well:
 
-- Give people keyframes on `position` and set `face_travel`; they walk or run by themselves according to speed (about 1.4 m/s walks, 3 m/s and up runs).
+- For action (running, jumping, sliding, fighting, chases), give people `body: "simple"`. See "Action with simple bodies" below.
+- For calm shots and exact gestures, use `posed` bodies. Give people keyframes on `position` and set `face_travel`; they walk or run by themselves according to speed (about 1.4 m/s walks, 3 m/s and up runs).
 - Aim the camera at a person with `aim` and move only its `position`. Use `free` and `rotation` for whip pans.
 - Two to four camera keyframes are usually enough. `smooth` in the middle keeps the move flowing.
 - Label the things the prompt will name, in capitals: HERO, CAR, DOOR.
 - Keep the set simple. A few boxes for walls and furniture are enough.
+
+### Action with simple bodies
+
+A posed figure's built-in run looks stiff, and video models copy that. A simple body is a block with a head, so the model takes only the path, timing, height and lean from it, and the prompt decides how the body moves. Unless the user asks for posed figures, use it for all fast action.
+
+- Run: `position` keyframes at the real speed, about 5 m/s for a sprint, with `face_travel` or a `rotation` that follows the path. Lean forward about 8 degrees: `rotation` is [lean, turn, roll], and lean is forward when positive.
+- Jump: raise y in one smooth arc, about 0.9 s from take-off to landing. Keep obstacles low enough for a person, about knee height.
+- Slide or duck: lean back to about -65 with the feet leading, then upright again. Check in `preview` that the block clears the obstacle.
+- Lunge or dodge: lean 20 to 35 degrees for about half a second.
+- Wall run: raise y, move to the wall and roll away from it about 45 degrees.
+- Turn the head with `headTurn` for a glance.
+
+In the prompt, say that the blocks are stand-ins without arms or legs, used only for camera, timing and position, and that their stiffness and gliding must not be copied. Then describe the movement in detail: stride, knees, arms, weight, clothing, and each action with its seconds.
 
 ## 2. Or start from a clip
 

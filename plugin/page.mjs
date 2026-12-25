@@ -23,14 +23,14 @@ for (const p of Object.values(POSES)) for (const k of ['torso', 'armL', 'armR', 
 
 // The scene in words, for Claude.
 export function text(i) {
-  return [`${i.name}: ${i.seconds} s, ${i.fps} fps (${i.frames} frames), ${i.size}, target ${i.target}.${i.shots.length > 1 ? ` Shots: ${i.shots.map((s, n) => (n === i.shot ? `[${s}]` : s)).join(', ')}.` : ''}${i.clip ? ` Reference clip: ${i.clip}.` : ''}`, ...i.layers.map((l) => `- ${l}`), i.warnings.length && `Warnings: ${i.warnings.join(' ')}`, `Draft prompt: ${i.prompt}`].filter(Boolean).join('\n');
+  return [`${i.name}: ${i.seconds} s, ${i.fps} fps (${i.frames} frames), ${i.size}, target ${i.target}.${i.shots.length > 1 ? ` Shots: ${i.shots.map((s, n) => (n === i.shot ? `[${s}]` : s)).join(', ')}.` : ''}${i.clip ? ` Reference clip: ${i.clip}.` : ''}`, ...i.layers.map((l) => `- ${l}`), i.warnings.length && `Warnings: ${i.warnings.join(' ')}`, `Draft prompt: ${i.prompt}`, i.simple.length && `${i.simple.join(' and ')}: simple ${i.simple.length > 1 ? 'bodies' : 'body'} without arms or legs. Describe how they run, jump and move in the prompt, and say there that the blocks are only stand-ins.`].filter(Boolean).join('\n');
 }
 
 export function inspect(only) {
   const B = blockout, p = B.S.project, r = (v) => (Array.isArray(v) ? `[${v.map((x) => +x.toFixed(2)).join(', ')}]` : typeof v === 'number' ? +v.toFixed(2) : v), byId = (id) => p.layers.find((l) => l.id === id)?.name || id;
   const layers = p.layers.filter((l) => !only || l.name === only || l.id === only); if (only && !layers.length) throw new Error(`No layer called ${only}. There are: ${p.layers.map((l) => l.name).join(', ')}.`);
   const show = (l) => {
-    const o = l.opts, said = [l.type === 'shape' ? o.shape : l.type === 'light' ? o.kind : l.type === 'env' ? `surroundings, set ${o.set}` : l.type, o.label && `label ${o.label}`, l.type === 'shape' && `size ${r(o.size)}`, l.type === 'person' && `${o.height} m tall`, o.autoOrient && 'faces its travel', o.aim && `aims at ${o.aim === 'poi' ? 'its poi' : o.aim === 'free' ? 'its rotation' : byId(o.aim)}`, l.parent && `attached to ${byId(l.parent)}`, (l.in || l.out != null) && `from ${l.in} to ${l.out ?? 'the end'} s`, !l.visible && 'hidden'];
+    const o = l.opts, said = [l.type === 'shape' ? o.shape : l.type === 'light' ? o.kind : l.type === 'env' ? `surroundings, set ${o.set}` : l.type, o.label && `label ${o.label}`, l.type === 'shape' && `size ${r(o.size)}`, l.type === 'person' && `${o.height} m tall, ${o.body === 'block' ? 'simple' : 'posed'} body`, o.autoOrient && 'faces its travel', o.aim && `aims at ${o.aim === 'poi' ? 'its poi' : o.aim === 'free' ? 'its rotation' : byId(o.aim)}`, l.parent && `attached to ${byId(l.parent)}`, (l.in || l.out != null) && `from ${l.in} to ${l.out ?? 'the end'} s`, !l.visible && 'hidden'];
     for (const [id, q] of Object.entries(l.props)) {
       const basic = ['position', 'poi', 'focal'].includes(id) && !(id === 'poi' && o.aim !== 'poi'), dull = JSON.stringify(q.v) === '0' || JSON.stringify(q.v) === '[0,0,0]' || id === 'scale' || id === 'opacity';
       if (q.keys.length) said.push(q.keys.length > 8 && !only ? `${id}: ${q.keys.length} keyframes, ${r(q.keys[0].v)} to ${r(q.keys[q.keys.length - 1].v)}` : `${id}: ${q.keys.slice(0, 60).map((k) => `${+k.t.toFixed(2)}s ${r(k.v)} ${k.e}`).join('; ')}${q.keys.length > 60 ? `; and ${q.keys.length - 60} more` : ''}`); else if (basic || (only ? true : !dull && id === 'rotation')) said.push(`${id} ${r(q.v)}`);
@@ -39,7 +39,7 @@ export function inspect(only) {
   };
   const warnings = [...B.targetIssues(p)]; if (!p.layers.some((l) => l.type === 'camera' && l.visible)) warnings.push('There is no camera.');
   let prompt = B.describe(B.stage); if (prompt && typeof prompt !== 'string') prompt = prompt.text || JSON.stringify(prompt);
-  return { name: p.name, seconds: +p.duration.toFixed(3), fps: p.fps, frames: B.frameCount(p), size: `${p.width}x${p.height}`, target: p.target, shots: p.shots.map((s) => s.name), shot: p.cur, clip: p.ref && `${p.ref.name}, ${p.ref.dur.toFixed(1)} s`, layers: layers.map(show), warnings, prompt };
+  return { name: p.name, seconds: +p.duration.toFixed(3), fps: p.fps, frames: B.frameCount(p), size: `${p.width}x${p.height}`, target: p.target, shots: p.shots.map((s) => s.name), shot: p.cur, clip: p.ref && `${p.ref.name}, ${p.ref.dur.toFixed(1)} s`, layers: layers.map(show), warnings, prompt, simple: p.layers.filter((l) => l.type === 'person' && l.visible && l.opts.body === 'block').map((l) => l.name) };
 }
 
 export function build(a, POSES, fresh) {
@@ -72,6 +72,8 @@ export function build(a, POSES, fresh) {
       }
       if (d.rename) l.name = d.rename; if (d.label !== undefined && 'label' in l.opts) l.opts.label = d.label; if (d.text !== undefined && l.type === 'text') l.opts.text = d.text;
       if (d.size) { if (l.type !== 'shape') bad(`${l.name} is not a shape, so it has no size. Use height for people.`); if (!d.size.every((x) => x > 0)) bad('Sizes must be above 0.'); l.opts.size = d.size; } if (d.height) { if (!('height' in l.opts)) bad(`${l.name} has no height. Shapes use size.`); l.opts.height = d.height; }
+      if (d.body) { if (l.type !== 'person') bad(`${l.name} is not a person, so it has no body.`); if (!['simple', 'posed'].includes(d.body)) bad('body is simple or posed.'); l.opts.body = d.body === 'simple' ? 'block' : 'posable'; }
+      if (l.type === 'person' && l.opts.body === 'block') { const limb = d.pose ? 'pose' : Object.keys(d.props || {}).find((k) => k in Object.values(POSES)[0]); if (limb) bad(`${l.name} has a simple body, so ${limb} would not show. Lean it with rotation, or set body to posed.`); }
       if (d.color) set(l, 'color', d.color); if (d.pose) { if (l.type !== 'person') bad(`${l.name} is not a person.`); for (const [k, v] of Object.entries(POSES[d.pose] || bad(`Unknown pose ${d.pose}.`))) set(l, k, v); }
       if (d.face_travel !== undefined) l.opts.autoOrient = d.face_travel; if (d.walk_cycle !== undefined) l.opts.gait = d.walk_cycle; if (d.always_run !== undefined) l.opts.jog = d.always_run; if (d.aim_height !== undefined) l.opts.aimHeight = d.aim_height; if (d.visible !== undefined) l.visible = d.visible;
       if (d.from !== undefined) l.in = Math.max(0, d.from); if (d.to !== undefined) l.out = d.to != null && d.to >= p.duration ? null : d.to;
