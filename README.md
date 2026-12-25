@@ -8,7 +8,7 @@ The previews have no sound.
 
 ### Blockout to finished shot
 
-Each shows a 5-second blockout on the left and the 720p render that Happy Wan made from it on the right.
+Each shows a 5-second blockout beside the 720p render that Happy Wan made from it.
 
 #### Detective
 
@@ -24,9 +24,9 @@ One continuous shot with six fast camera moves. [Get the full video](samples/nin
 
 #### Couple, captured from a clip
 
-[![Grey blockout of a couple walking on the left, the same walk in a neon cyberpunk street on the right](samples/couple-cyberpunk-side-by-side.gif)](samples/couple-cyberpunk-side-by-side.mp4?raw=true)
+[![The original clip of a couple walking, the grey blockout captured from it, and the same walk in a neon cyberpunk street](samples/couple-cyberpunk-side-by-side.gif)](samples/couple-cyberpunk-side-by-side.mp4?raw=true)
 
-The blockout was captured from a video of a couple walking, then used to direct a new scene. [Get the full video](samples/couple-cyberpunk-side-by-side.mp4?raw=true).
+Left to right: the original clip, the blockout captured from it, and the new scene directed with that blockout. [Get the full video](samples/couple-cyberpunk-side-by-side.mp4?raw=true).
 
 ### Clip to blockout
 
