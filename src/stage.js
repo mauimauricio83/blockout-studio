@@ -340,7 +340,7 @@ export class Stage {
     }
     if (t <= a || t >= b || !c.N) return null;
     const f = Math.min(c.N, (t - a) / h), i = Math.min(c.N - 1, Math.floor(f)), k = f - i, mix = (A) => A[i] + (A[i + 1] - A[i]) * k, v = c.sp[Math.max(1, i)] * (1 - k) + c.sp[i + 1] * k;
-    return { phase: mix(c.ph), amp: Math.min(1, v / 0.9), run: Math.min(1, Math.max(0, (v - 2) / 1.6)) };
+    return { phase: mix(c.ph), amp: Math.min(1, v / 0.9), run: Math.min(1, Math.max(l.opts.jog ? 0.75 * Math.min(1, v / 1.2) : 0, (v - 2) / 1.6)) };
   }
   target(l, t) {
     if (l.type === 'light' && l.opts.kind === 'point') return null;

@@ -2,8 +2,10 @@
 // This file holds the tracking and the maths. The window that drives it is in mocapui.js.
 import * as THREE from 'three';
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
-import { S, uid, clamp, refAt, evalProp, DEFS, val } from './model.js';
+import { S, uid, clamp, refAt, evalProp, DEFS, POSE, val } from './model.js';
 import { fromBase64 } from './assets.js';
+import { PointTracker } from './camtrack.js';
+import { Input, BlobSource, ALL_FORMATS, CanvasSink } from 'mediabunny';
 
 const R2D = 180 / Math.PI, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export const BONES = [[11, 12], [23, 24], [11, 23], [12, 24], [11, 13], [13, 15], [12, 14], [14, 16], [23, 25], [25, 27], [12, 24], [24, 26], [26, 28], [27, 31], [28, 32], [0, 11], [0, 12]];
@@ -73,22 +75,34 @@ class Finder {
   }
 }
 
+// Hands out pictures in order, decoding straight through. Jumping a video element to every frame is several times slower on 4K clips.
+async function reader(blob, times, w, h) {
+  const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+  try { const tr = await input.getPrimaryVideoTrack(); if (!tr || !(await tr.canDecode())) throw 0; const it = new CanvasSink(tr, { width: w, height: h, fit: 'fill', poolSize: 2 }).canvasesAtTimestamps(times); return { next: async () => (await it.next()).value?.canvas || null, close: () => { it.return?.(); input.dispose?.(); } }; } catch { input.dispose?.(); return null; }
+}
+
 // Reads every timeline frame the clip covers. Returns one entry per frame: null, or { w: 33 points in metres, i: 33 points in the picture }.
-export async function track(blob, { who = 'big', from, to, onFrame, onSearch, choose, signal }) {
+// person: false reads only the camera. camera: true also follows points in the background.
+export async function track(blob, { who = 'big', person = true, camera = false, from, to, onFrame, onSearch, choose, signal }) {
   const k = await loadKit(), r = S.project.ref, fps = S.project.fps, frames = [], stopped = () => { if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError'); }; stopped();
-  const url = URL.createObjectURL(blob), v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.src = url; let lm, vm;
+  const url = URL.createObjectURL(blob), v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.src = url; let lm, vm, ended;
   try {
     await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error('The reference clip could not be read.')); });
     const make = (o) => PoseLandmarker.createFromOptions(k.files, { baseOptions: { modelAssetPath: k.modelUrl, delegate: 'CPU' }, ...o });
     lm = await make({ runningMode: 'IMAGE', numPoses: 2, minPoseDetectionConfidence: 0.4, minPosePresenceConfidence: 0.4 });
     const c = document.createElement('canvas'), k1 = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight)); c.width = Math.round(v.videoWidth * k1); c.height = Math.round(v.videoHeight * k1);
-    const g = c.getContext('2d', { willReadFrequently: true }), drift = new Drift(), find = new Finder(lm, c, g); let last = null, was = null, lost = 0, people = 0, wait = 0;
-    for (let f = from; f <= to; f++) {
-      stopped(); const t = refAt({ ...r, loop: false }, f / fps, S.project.duration);
-      if (t == null) { frames.push(null); continue; }
+    const g = c.getContext('2d', { willReadFrequently: true }), drift = new Drift(), find = new Finder(lm, c, g); let last = null, was = null, lost = 0, people = 0, wait = 0, others = [];
+    const points = camera ? new PointTracker(v.videoWidth / v.videoHeight) : null, pc = document.createElement('canvas'); let pg; if (points) { pc.width = points.w; pc.height = points.h; pg = pc.getContext('2d', { willReadFrequently: true }); pg.imageSmoothingQuality = 'high'; }
+    const background = (b) => { if (!points) return; if ((f0 % 12 === 0 && (people !== 1 || !b)) || !f0) others = find.look([(c.width - Math.max(c.width, c.height)) / 2, (c.height - Math.max(c.width, c.height)) / 2, Math.max(c.width, c.height)]).map(({ b: q }) => { const m = (q[2] - q[0]) * 0.15; return [q[0] - m, q[1], q[2] + m, q[3]]; }); pg.drawImage(c, 0, 0, points.w, points.h); points.add(pg.getImageData(0, 0, points.w, points.h).data, [...others, ...(b ? [b] : [])].map((q) => [q[0], q[1] - (q[3] - q[1]) * 0.06, q[2], q[3]])); f0++; }; let f0 = 0, early = 0;
+    const when = (f) => refAt({ ...r, loop: false }, f / fps, S.project.duration), list = []; for (let f = from; f <= to; f++) { const t = when(f); if (t != null) list.push(Math.min(t + 0.001, v.duration - 0.001)); } let film = await reader(blob, list, c.width, c.height);
+    ended = () => film?.close(); for (let f = from; f <= to; f++) {
+      stopped(); const t = when(f);
+      if (t == null) { frames.push(null); if (f0) background(last?.b); else early++; continue; }
       const want = Math.min(t + 0.001, v.duration - 0.001);
-      if (Math.abs(v.currentTime - want) > 1e-4) await new Promise((ok, no) => { const w = setTimeout(() => no(new Error('The reference clip stopped responding.')), 8000); v.onseeked = () => { clearTimeout(w); ok(); }; v.currentTime = want; });
-      g.drawImage(v, 0, 0, c.width, c.height); let hit = null;
+      let pic = null; if (film) { try { pic = await film.next(); } catch { pic = null; } if (!pic) { film.close(); film = null; } }
+      if (!pic && Math.abs(v.currentTime - want) > 1e-4) await new Promise((ok, no) => { const w = setTimeout(() => no(new Error('The reference clip stopped responding.')), 8000); v.onseeked = () => { clearTimeout(w); ok(); }; v.currentTime = want; });
+      g.drawImage(pic || v, 0, 0, c.width, c.height); let hit = null;
+      if (!person) { background(null); onFrame?.(f - from + 1, to - from + 1, c, null, points); await new Promise((ok) => setTimeout(ok)); continue; }
       if (!last) {
         if (wait-- <= 0) {
           onSearch?.(c); await new Promise((ok) => setTimeout(ok, 30)); const all = find.everyone(); wait = 5; people = Math.max(people, all.length);
@@ -102,11 +116,12 @@ export async function track(blob, { who = 'big', from, to, onFrame, onSearch, ch
       }
       if (hit) { if (last) { hit.rgb = hit.rgb.map((x, e) => last.rgb[e] * 0.85 + x * 0.15); hit.size = last.size * 0.6 + hit.size * 0.4; } was = lost ? null : last; last = hit; lost = 0; } else lost++;
       const b = last?.b, more = b && people > 1 ? (b[2] - b[0]) * 1.3 : 0; if ((f - from) % 3 === 0) drift.add(c, b && [b[0] - more, b[1], b[2] + more, b[3]]);
+      background(b);
       frames.push(hit ? { w: hit.w.map((p, n) => [p.x, p.y, p.z, hit.i[n].visibility]), i: hit.i.map((p) => [p.x, p.y, p.visibility]) } : null);
-      onFrame?.(f - from + 1, to - from + 1, c, hit?.i); await new Promise((ok) => setTimeout(ok));
+      onFrame?.(f - from + 1, to - from + 1, c, hit?.i, points); await new Promise((ok) => setTimeout(ok));
     }
-    return { frames, aspect: v.videoWidth / v.videoHeight, moving: drift.moving, many: people > 1 };
-  } finally { lm?.close(); vm?.close(); v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url); }
+    return { frames, points, early, aspect: v.videoWidth / v.videoHeight, moving: drift.moving, many: people > 1 };
+  } finally { ended?.(); lm?.close(); vm?.close(); v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url); }
 }
 
 // ---- maths ----
@@ -131,7 +146,7 @@ function angles(q, order, prev) {
 const basis = (x, y, z) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
 
 // Turns tracked frames into values for every joint, the heading and the path. Pure maths, no app state.
-export function solve(tr, { fps, lens = 28, height = 1.75, aspect = tr.aspect, right = V(1), ahead = V(0, 0, -1), face = 0.5 }) {
+export function solve(tr, { fps, lens = 28, height = 1.75, aspect = tr.aspect, right = V(1), ahead = V(0, 0, -1), face = 0.5, cam = null, limbs = true }) {
   const got = tr.frames.map((f, i) => (f ? i : -1)).filter((i) => i >= 0); if (got.length < Math.max(3, tr.frames.length * 0.3)) throw new Error('No person could be followed through this clip. It works best with one person, full body in view.');
   const first = got[0], last = got[got.length - 1], n = last - first + 1, F = lens / 36;
   const lerpRows = (get) => { const o = []; for (let f = first; f <= last; f++) { if (tr.frames[f]) { o.push(get(tr.frames[f])); continue; } let a = f, b = f; while (!tr.frames[a]) a--; while (!tr.frames[b]) b++; const p = get(tr.frames[a]), q = get(tr.frames[b]), s = (f - a) / (b - a); o.push(p.map((v, i) => v + (q[i] - v) * s)); } return o; };
@@ -140,24 +155,38 @@ export function solve(tr, { fps, lens = 28, height = 1.75, aspect = tr.aspect, r
     let t = place(f.w, f.i, aspect, F), w = f.w; if (t && t.z > 0) { const q = new THREE.Quaternion().setFromUnitVectors(V(0, 0, 1), t.clone().normalize()); w = f.w.map((p) => [...V(p[0], p[1], p[2]).applyQuaternion(q).toArray(), p[3]]); t = place(w, f.i, aspect, F); }
     const o = w.flatMap((p) => p.slice(0, 3)); return [...o, ...(t ? t.toArray() : [NaN, 0, 0])]; });
   for (let i = 0; i < n; i++) if (!Number.isFinite(raw[i][99])) raw[i].splice(99, 3, ...(raw[i - 1] || raw.find((r) => Number.isFinite(r[99])) || Array(102).fill(0)).slice(99, 102));
-  const body = smooth(raw.map((r) => r.slice(0, 99)), 0.045 * fps), side = smooth(raw.map((r) => r.slice(99, 101)), 0.06 * fps), deep = smooth(raw.map((r) => [r[101]]), 0.2 * fps);
-  const P = (f, k) => V(body[f][k * 3], body[f][k * 3 + 1], body[f][k * 3 + 2]), T = (f) => V(side[f][0], side[f][1], deep[f][0]), all = Array.from({ length: n }, (_, i) => i);
+  // With a tracked camera, everything is first turned into the axes of the clip's opening frame, so that a pan or a dolly does not end up in the figure.
+  const calm = limbs ? 1 : 2.2, deep = smooth(raw.map((r) => [r[101]]), 0.2 * calm * fps), eye = cam && all0(n, (f) => cam.frames[clamp(f + first - (cam.early || 0), 0, cam.frames.length - 1)]);
+  const here = raw.map((r, f) => { const z = deep[f][0], k = r[101] > 0.1 ? z / r[101] : 1; return V(r[99] * k, r[100] * k, z); }), turned = eye ? raw.map((r, f) => { const o = []; for (let k = 0; k < 33; k++) o.push(...unturn(eye[f].R, r.slice(k * 3, k * 3 + 3))); return o; }) : raw.map((r) => r.slice(0, 99));
+  const body = smooth(turned, 0.045 * calm * fps), spot = eye ? here.map((p, f) => unturn(eye[f].R, p.toArray())) : here.map((p) => p.toArray());
+  let path = smooth(spot, 0.06 * calm * fps);
+  const P = (f, k) => V(body[f][k * 3], body[f][k * 3 + 1], body[f][k * 3 + 2]), T = (f) => V(...path[f]), all = Array.from({ length: n }, (_, i) => i);
   const near = (f) => { let a = f + first, k = 0; while (!tr.frames[a]) { k = k > 0 ? -k - 1 : -k + 1; a = clamp(f + first + k, first, last); } return tr.frames[a]; };
   // Which frames show the legs. A joint outside the picture is a guess, whatever the tracker says.
   const shows = (f, a, b) => Math.max(...[a, b].map((k) => { const q = near(f), y = q.i[k][1], x = q.i[k][0]; return y > 1.02 || x < -0.02 || x > 1.02 ? 0 : q.w[k][3]; }));
   const seen = smooth(all.map((f) => [shows(f, 25, 26) > 0.4 ? 1 : 0]), 0.12 * fps).map((r) => clamp(r[0], 0, 1)), kneesIn = seen.reduce((a, b) => a + b, 0) / n, toes = all.filter((f) => shows(f, 27, 28) > 0.4), legs = kneesIn > 0.15, feet = legs && toes.length > n * 0.2;
-  // Camera tilt: from the slope of the footsteps when the person covers enough depth, otherwise from how upright they stand.
-  let tilt = 0; {
-    // Measured from the lowest joints in view, on frames where the body is straight and upright (a push-up is straight too).
-    const [ka, kb] = feet ? [27, 28] : legs ? [25, 26] : [23, 24], straight = (f) => !legs || [[11, 23, 25, 27], [12, 24, 26, 28]].some(([s, a, b, c]) => P(f, s).sub(P(f, a)).angleTo(P(f, a).sub(P(f, b))) < 0.6 && (!feet || P(f, a).sub(P(f, b)).angleTo(P(f, b).sub(P(f, c))) < 0.6));
-    const up = (feet ? toes : all).filter(straight).map((f) => { const u = P(f, 11).add(P(f, 12)).sub(P(f, ka)).sub(P(f, kb)); return Math.abs(u.x) > u.length() * 0.45 || u.y > 0 ? null : Math.atan2(u.z, -u.y); }).filter((v) => v != null);
-    if (up.length > n * 0.1) tilt = -median(up);
+  // Which way is up, for the camera of the opening frame, read from how upright the person stands.
+  const [ka, kb] = feet ? [27, 28] : legs ? [25, 26] : [23, 24], straight = (f) => !legs || [[11, 23, 25, 27], [12, 24, 26, 28]].some(([s, a, b, c]) => P(f, s).sub(P(f, a)).angleTo(P(f, a).sub(P(f, b))) < 0.6 && (!feet || P(f, a).sub(P(f, b)).angleTo(P(f, b).sub(P(f, c))) < 0.6));
+  let tilt = 0, roll = 0; { const up = (feet ? toes : all).filter(straight).map((f) => { const u = P(f, 11).add(P(f, 12)).sub(P(f, ka)).sub(P(f, kb)); return Math.abs(u.x) > u.length() * 0.45 || u.y > 0 ? null : Math.atan2(u.z, -u.y); }).filter((v) => v != null); if (up.length > n * 0.1) tilt = -median(up); }
+  // How far the camera travelled in metres. The tracker only knows the shape of the move, so compare it with the floor under the person's feet.
+  let floor = null, unit = 0; if (eye && cam.travels) {
+    floor = ground(cam.cloud, V(0, -Math.cos(tilt), -Math.sin(tilt))); const steps = feet ? toes : all, ks = [], held = [];
+    if (floor && feet) for (const f of toes) { const R = eye[f].R, q = near(f), low = [27, 28, 29, 30, 31, 32].map((k) => [k, q.i[k][1]]).sort((a, b) => b[1] - a[1])[0][0], x = q.i[low], a = tr.aspect || aspect, d = unturn(R, [((x[0] - 0.5) * (a >= 1 ? 1 : a)) / F, ((x[1] - 0.5) * (a >= 1 ? 1 / a : 1)) / F, 1]), m = floor.n.x * d[0] + floor.n.y * d[1] + floor.n.z * d[2], z = -(floor.n.x * eye[f].C[0] + floor.n.y * eye[f].C[1] + floor.n.z * eye[f].C[2] + floor.d) / m; if (z > 0) { ks.push((raw[f][low * 3 + 2] + deep[f][0]) / z); if (ks.length % 8 === 1) { const hit = V(...d).multiplyScalar(z).add(V(...eye[f].C)); held.push(floor.pts.filter((p) => p.distanceTo(hit) < 0.35 * z).length); } } }
+    if (ks.length > steps.length * 0.3) unit = median(ks);
+    const step = feet ? slide(raw, here, eye, toes, fps) : 0;
+    if (unit && step && median(held) < 3) unit *= Math.sqrt(clamp(step / unit, 0.6, 1.6)); // no tracked floor near the feet, only further off: let both measures count
+    if (!unit && step) unit = step; // no floor in sight: pick the size at which planted feet stay put
+    if (!unit) { floor = null; unit = median(all.map((f) => deep[f][0])) / cam.depth; }
+    path = smooth(spot.map((p, f) => p.map((v, i) => v + eye[f].C[i] * unit)), 0.06 * calm * fps);
+  }
+  if (floor) { tilt = Math.atan2(-floor.n.z, -floor.n.y); roll = Math.asin(clamp(floor.n.x, -1, 1)); }
+  else { // the slope of the footsteps, when the person covers enough depth
     const low = (feet ? toes : all).map((f) => [27, 28, 29, 30, 31, 32].map((k) => P(f, k).add(T(f))).sort((a, b) => b.y - a.y)[0]), zs = low.map((p) => p.z), spread = Math.max(...zs) - Math.min(...zs);
     if (feet && spread > 1.5) { const mz = zs.reduce((a, b) => a + b, 0) / zs.length, my = low.reduce((a, p) => a + p.y, 0) / zs.length; let xy = 0, xx = 0; low.forEach((p) => { xy += (p.z - mz) * (p.y - my); xx += (p.z - mz) ** 2; }); const w = clamp((spread - 1.5) / 1.5, 0, 1); tilt = tilt * (1 - w) - Math.atan(xy / xx) * w; }
-    tilt = clamp(tilt, -0.7, 0.9);
   }
+  tilt = clamp(tilt, -0.9, 0.9); roll = clamp(roll, -0.5, 0.5);
   let turnBy = null; const ct = Math.cos(tilt), st = Math.sin(tilt), R = right.clone().normalize(), A = ahead.clone().normalize();
-  const world = (p) => { const y = p.y * ct + p.z * st, z = p.z * ct - p.y * st; return R.clone().multiplyScalar(p.x).addScaledVector(A, z).setY(-y); };
+  const world = axes(tilt, roll, R, A);
   const leg = median((feet ? toes : all).map((f) => [[23, 25, 27], [24, 26, 28]].reduce((s, [a, b, c]) => s + P(f, a).distanceTo(P(f, b)) + P(f, b).distanceTo(P(f, c)), 0) / 2)), size = feet && leg > 0.4 ? (height * 0.5) / leg : height / 1.7;
   const headings = () => { const o = []; let was = null; for (let f = 0; f < n; f++) { const p = (k) => world(P(f, k)), a = p(23).sub(p(24)).normalize().add(p(11).sub(p(12)).normalize()); let y = Math.atan2(-a.z, a.x) * R2D; if (was != null) y -= 360 * Math.round((y - was) / 360); o.push((was = y)); } return o; };
   // Someone walking forward faces roughly where they go. The path is measured better than the facing, so lean on it, unless they clearly walk sideways or backwards.
@@ -167,7 +196,7 @@ export function solve(tr, { fps, lens = 28, height = 1.75, aspect = tr.aspect, r
     const g = (rows, s) => smooth(rows, s * fps), num = g(off.map((d, f) => [Math.abs(d) < 75 ? d * ws[f] : 0]), 0.35), den = g(off.map((d, f) => [Math.abs(d) < 75 ? ws[f] : 0]), 0.35), tot = g(off.map(() => [1]), 0.35);
     turnBy = all.map((f) => (num[f][0] / Math.max(0.3, tot[f][0])) * face * clamp(den[f][0], 0, 1));
   }
-  const at = world(T(0)).multiplyScalar(size), out = { first, last, legs, tilt: tilt * R2D, size, at: [at.x, at.z], rows: [] }; let pv = {}, yaw = null; const start = world(T(0));
+  const at = world(T(0)).multiplyScalar(size), eyeUp = feet ? -median(toes.map((f) => Math.min(...[27, 28, 29, 30, 31, 32].map((k) => world(P(f, k).add(T(f))).y)))) * size : 0, out = { first, last, legs, tilt: tilt * R2D, size, at: [at.x, at.z], rows: [], camera: cam && cameraRows(cam, world, unit * size, clamp(eyeUp || 1.5, 0.15, 12)), floor: !!floor }; let pv = {}, yaw = null; const start = world(T(0));
   for (let f = 0; f < n; f++) {
     const spin = turnBy && new THREE.Quaternion().setFromAxisAngle(V(0, 1), turnBy[f] / R2D), p = (k) => { const q = world(P(f, k)); return spin ? q.applyQuaternion(spin) : q; }, m = (a, b) => p(a).add(p(b)).multiplyScalar(0.5), hip = p(23).sub(p(24)), sh = p(11).sub(p(12));
     const across = hip.clone().normalize().add(sh.clone().normalize()).setY(0); let y = Math.atan2(-across.z, across.x) * R2D; if (yaw != null) y -= 360 * Math.round((y - yaw) / 360); yaw = y;
@@ -185,14 +214,74 @@ export function solve(tr, { fps, lens = 28, height = 1.75, aspect = tr.aspect, r
       const rest = V(0, 0, 1).addScaledVector(u, -u.z); if (rest.lengthSq() < 0.05) rest.copy(V(0, back ? -1 : 1, 0)).addScaledVector(u, -(back ? -u.y : u.y)); const sure = clamp((bend - 12) / 25, 0, 1), z = hinge.normalize().multiplyScalar(sure).add(rest.normalize().multiplyScalar(1.001 - sure)); z.addScaledVector(u, -z.dot(u)).normalize();
       const Y = u.clone().negate(), e = pv[id] = angles(basis(V().crossVectors(Y, z), Y, z), 'XZY', pv[id]); row[id] = [-e[0], e[2] * s, e[1] * s]; row[bendId] = clamp(bend, 0, 150);
     };
-    limb('armL', 'elbowL', 11, 13, 15, 1, false, true); limb('armR', 'elbowR', 12, 14, 16, -1, false, true);
-    if (legs) { limb('legL', 'kneeL', 23, 25, 27, 1, true); limb('legR', 'kneeR', 24, 26, 28, -1, true); }
+    if (limbs) { limb('armL', 'elbowL', 11, 13, 15, 1, false, true); limb('armR', 'elbowR', 12, 14, 16, -1, false, true); }
+    if (legs && limbs) { limb('legL', 'kneeL', 23, 25, 27, 1, true); limb('legR', 'kneeR', 24, 26, 28, -1, true); }
     out.rows.push(row);
   }
-  walkUnseen(out, seen, fps, height);
+  // The scene's floor is flat but the clip's may slope, and small errors add up over a long move. Someone walking keeps their hips at one height, so let the camera rise or sink to match.
+  if (cam) {
+    const hip = (f) => world(T(f)).y * size, base = feet ? median(toes.map(hip)) : height * 0.53 - clamp(eyeUp || 1.5, 0.15, 12), g = (rows, s) => smooth(rows, s * fps);
+    const w = out.rows.map((r, f) => { const a = out.rows[Math.max(0, f - 3)].position, b = out.rows[Math.min(n - 1, f + 3)].position, v = (Math.hypot(b[0] - a[0], b[2] - a[2]) * fps) / (Math.min(n - 1, f + 3) - Math.max(0, f - 3)); return clamp((v - 0.35) / 0.4, 0, 1) * (Math.abs(r.torso[0]) < 35 ? 1 : 0); });
+    const num = g(w.map((x, f) => [x * clamp(base - hip(f), -1.5, 1.5)]), 0.5), den = g(w.map((x) => [x]), 0.5), lift = num.map((x, f) => x[0] / Math.max(0.25, den[f][0])); out.lift = [Math.min(...lift), Math.max(...lift)];
+    out.camera.forEach((r, i) => { r.position[1] = Math.max(0.1, r.position[1] + lift[clamp(i + (cam.early || 0) - first, 0, n - 1)]); });
+  }
+  // Hips and shoulders swing with every stride. Without the limbs to explain it that reads as wobble, so keep only the slower turns and leans.
+  if (!limbs) { const s = smooth(out.rows.map((r) => [r.yaw, ...r.torso]), 0.3 * fps), h = smooth(out.rows.map((r) => [r.headTurn, r.headTilt]), 0.12 * fps); out.rows.forEach((r, f) => { r.yaw = s[f][0]; r.torso = s[f].slice(1); [r.headTurn, r.headTilt] = h[f]; }); }
+  // Running or walking? A slow jog is no faster than a brisk walk, but only runners fold their knees right up with their elbows tucked in. Read before smoothing, which flattens the knee bend.
+  { const J = (f, k) => V(raw[f][k * 3], raw[f][k * 3 + 1], raw[f][k * 3 + 2]), turn = (f, a, b, c) => J(f, b).sub(J(f, a)).angleTo(J(f, c).sub(J(f, b))) * R2D, knees = (feet ? toes : []).flatMap((f) => [[23, 25, 27], [24, 26, 28]].filter((k) => near(f).w[k[1]][3] > 0.5 && near(f).w[k[2]][3] > 0.5).map((k) => turn(f, ...k))).sort((a, b) => a - b), elbows = all.flatMap((f) => [turn(f, 11, 13, 15), turn(f, 12, 14, 16)]), way = out.rows.reduce((s, r, f) => s + (f ? Math.hypot(r.position[0] - out.rows[f - 1].position[0], r.position[2] - out.rows[f - 1].position[2]) : 0), 0);
+    out.jog = knees.length > fps && knees[Math.floor(knees.length * 0.9)] > 77 && median(elbows) > 50 && (way / n) * fps > 1.4; }
+  if (limbs) walkUnseen(out, seen, fps, height);
   // The tracker often reads a level head as looking up. Nobody looks up for a whole clip, so take that much off.
   const up = clamp(median(out.rows.map((r) => r.headTilt)), -30, 0); for (const r of out.rows) r.headTilt = clamp(r.headTilt - up, -60, 60);
   return out;
+}
+
+const all0 = (n, get) => Array.from({ length: n }, (_, f) => get(f)), unturn = (R, x) => [R[0] * x[0] + R[3] * x[1] + R[6] * x[2], R[1] * x[0] + R[4] * x[1] + R[7] * x[2], R[2] * x[0] + R[5] * x[1] + R[8] * x[2]];
+// From the axes of the clip's opening frame (x right, y down, z in) to the floor of the scene.
+function axes(tilt, roll, R, A) {
+  const up = V(Math.sin(roll), -Math.cos(roll) * Math.cos(tilt), -Math.cos(roll) * Math.sin(tilt)), f = V(0, 0, 1).addScaledVector(up, -up.z).normalize(), r = V().crossVectors(f, up);
+  return (p) => R.clone().multiplyScalar(p.dot(r)).addScaledVector(A, p.dot(f)).setY(p.dot(up));
+}
+// The floor among the tracked points: the lowest plane roughly at right angles to `up` that many of them share.
+function ground(cloud, up) {
+  // Distances are judged against each point's own, never the whole scene: buildings on the horizon must not blur the pavement.
+  const far = cloud.map((p) => Math.hypot(...p)).sort((a, b) => a - b)[Math.floor(cloud.length * 0.1)] * 12, pts = cloud.map((p) => V(...p)).filter((p) => p.z > 0 && p.length() < far && p.dot(up) < 0.05 * p.length()); if (pts.length < 25) return null;
+  const near = (n, d, tol) => pts.filter((p) => Math.abs(n.dot(p) + d) < tol * p.length()); let best = null, tol;
+  for (tol of [0.006, 0.014]) {
+    let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), pick = () => pts[Math.floor(rnd() * pts.length)]; best = null;
+    for (let i = 0; i < 1200; i++) { const a = pick(), b = pick(), c = pick(), n = V().crossVectors(V().subVectors(b, a), V().subVectors(c, a)); if (n.lengthSq() < 1e-24) continue; n.normalize(); if (n.dot(up) < 0) n.negate(); if (n.dot(up) < 0.93) continue; const d = -n.dot(a); if (d <= 0) continue; const k = near(n, d, tol).length, under = pts.filter((p) => n.dot(p) + d < -0.03 * p.length()).length, s = k - 0.7 * under; if (!best || s > best.s) best = { n, d, k, s }; } // reflections in water lie under the floor, so points below it only count against it in part
+    if (best && best.k > pts.length * 0.3) break;
+  }
+  if (!best || best.k < Math.max(18, pts.length * 0.08) || best.s <= 0) return null;
+  for (let i = 0; i < 4; i++) { // least squares on the points it holds, along the current normal
+    const q = near(best.n, best.d, tol), m = q.reduce((s, p) => s.add(p), V()).divideScalar(q.length), e1 = V(1).addScaledVector(best.n, -best.n.x).normalize(), e2 = V().crossVectors(best.n, e1); let aa = 0, ab = 0, bb = 0, ah = 0, bh = 0;
+    for (const p of q) { const r = p.clone().sub(m), a = r.dot(e1), b = r.dot(e2), h = r.dot(best.n), w = 1 / (p.lengthSq() + 1e-6); aa += w * a * a; ab += w * a * b; bb += w * b * b; ah += w * a * h; bh += w * b * h; } const D = aa * bb - ab * ab; if (Math.abs(D) < 1e-12) break; const n = best.n.clone().addScaledVector(e1, -(ah * bb - bh * ab) / D).addScaledVector(e2, -(aa * bh - ab * ah) / D).normalize(); if (n.dot(up) < 0.9) break; best.n = n; best.d = -n.dot(m);
+  }
+  best.pts = near(best.n, best.d, tol); return best;
+}
+// The size of the camera move, from planted feet: the lower foot stays put on the ground for a good part of every step, so the camera's own movement
+// is what shifts it. Only the shift across the line of sight counts, because depth is the tracker's weakest guess. A swinging foot always suggests a smaller size, and slips suggest a larger one; the middle of the range came closest on clips with a known move.
+function slide(raw, here, eye, toes, fps) {
+  const g = Math.max(2, Math.round(fps * 0.1)), foot = (f, a, b) => unturn(eye[f].R, [0, 1, 2].map((i) => (raw[f][a * 3 + i] + raw[f][b * 3 + i]) / 2 + here[f].getComponent(i))), low = (f, a, b) => (raw[f][a * 3 + 1] + raw[f][b * 3 + 1]) / 2, est = []; let across = 0, along = 0;
+  for (const f of toes) { if (f < g) continue; const k = [[29, 31], [30, 32]].sort((p, q) => low(f, ...q) + low(f - g, ...q) - low(f, ...p) - low(f - g, ...p))[0], p = V(...foot(f, ...k)), v = p.clone().sub(V(...foot(f - g, ...k))), c = V(...eye[f].C).sub(V(...eye[f - g].C)), d = p.normalize(); along += c.dot(d) ** 2; for (const u of [v, c]) u.addScaledVector(d, -u.dot(d)); across += c.lengthSq(); est.push([-v.dot(c), c.lengthSq()]); }
+  if (est.length < fps || across < along) return 0; const floor = (across / est.length) * 0.2, s = est.filter((e) => e[1] > floor).map((e) => e[0] / e[1]).sort((a, b) => a - b), q = (x) => s[Math.floor(x * (s.length - 1))]; if (s.length < fps || !(q(0.5) > 0)) return 0;
+  return q(0.5);
+}
+function cameraRows(cam, world, scale, up) {
+  let was = null; return cam.frames.map(({ R, C }) => { const z = world(V(...unturn(R, [0, 0, -1]))), y = world(V(...unturn(R, [0, -1, 0]))), x = V().crossVectors(y, z), e = (was = angles(basis(x, y, z), 'YXZ', was)), p = world(V(...C)).multiplyScalar(scale); return { position: [p.x, p.y + up, p.z], rotation: [...e] }; });
+}
+// The camera on its own, with nobody to measure by. The floor gives the size if it can be seen: the camera is taken to be `up` metres above it.
+export function solveCameraOnly(cam, { up = 1.5, away = 5, right = V(1), ahead = V(0, 0, -1) }) {
+  const f = cam.travels ? ground(cam.cloud, V(0, -1, 0)) : null, tilt = f ? Math.atan2(-f.n.z, -f.n.y) : 0, roll = f ? Math.asin(clamp(f.n.x, -1, 1)) : 0; return { floor: !!f, camera: cameraRows(cam, axes(tilt, roll, right, ahead), !cam.travels ? 0 : f && f.d > 0 ? up / f.d : away / cam.depth, up) };
+}
+// How much the camera really moves: degrees turned, and whether it travels.
+export function moves(cam) { const c = cam.frames, turn = Math.max(...c.map(({ R }) => Math.acos(clamp((R[0] + R[4] + R[8] - 1) / 2, -1, 1)) * R2D)); return { turn, still: !cam.travels && turn < 0.6 }; }
+
+// Writes the camera move onto a camera. It keeps where the camera stands; height, direction and lens come from the clip.
+export function applyCamera(l, rows, { from, early = 0, lens, eye, smoothing = 0.35, detail = 'normal' }) {
+  const fps = S.project.fps, ts = rows.map((_, i) => (from + early + i) / fps), t0 = ts[0], t1 = ts[ts.length - 1], k = { light: 2, normal: 1, full: 0.4 }[detail] * (smoothing > 0.1 ? 1 : 0.5), P = smooth(rows.map((r) => r.position), smoothing * fps), R = smooth(rows.map((r) => r.rotation), smoothing * fps); let count = 0;
+  const put = (id, vs, tol) => { const p = l.props[id], out = p.keys.filter((x) => x.t < t0 - 1e-6 || x.t > t1 + 1e-6), ks = fit(ts, vs, 'vec3', tol); if (ks.length === 1 && !out.length) { p.v = ks[0].v; p.keys = []; return; } p.keys = [...out, ...ks].sort((a, b) => a.t - b.t); count += ks.length; };
+  l.opts.aim = 'free'; l.parent = null; put('position', P.map((p) => [eye.x + p[0], p[1], eye.z + p[2]]), 0.03 * k); put('rotation', R, 0.4 * k); l.props.focal.v = Math.round(lens * 10) / 10; l.props.focal.keys = l.props.focal.keys.filter((x) => x.t < t0 - 1e-6 || x.t > t1 + 1e-6); l.props.shake.v = 0; l.props.shake.keys = []; return count;
 }
 
 // Where the legs are out of the picture, fill in a walk that matches the speed and carries on from the last step seen.
@@ -222,12 +311,13 @@ export function fit(ts, vs, kind, tol) {
 export const DETAIL = { light: [9, 0.1], normal: [5, 0.05], full: [1.5, 0.015] };
 
 // Writes the solved motion onto a figure. Keys outside the captured stretch stay where they are.
-export function applyMotion(l, m, { from, travel = true, detail = 'normal', keepFacing = false, origin = null }) {
+export function applyMotion(l, m, { from, travel = true, detail = 'normal', keepFacing = false, origin = null, limbs = true }) {
   const fps = S.project.fps, ts = m.rows.map((_, i) => (from + m.first + i) / fps), t0 = ts[0], t1 = ts[ts.length - 1], [ang, dist] = DETAIL[detail], home = origin ? [origin[0] + m.at[0], val(l, 'position', t0)[1], origin[1] + m.at[1]] : [...val(l, 'position', t0)], face = [...val(l, 'rotation', t0)]; let count = 0;
   const put = (id, vs) => { const p = l.props[id], kind = DEFS.person[id].kind, ks = fit(ts, vs, kind, id === 'position' ? dist : ang); if (ks.length === 1 && !p.keys.some((k) => k.t < t0 - 1e-6 || k.t > t1 + 1e-6)) { p.v = ks[0].v; p.keys = []; return; } p.keys = [...p.keys.filter((k) => k.t < t0 - 1e-6 || k.t > t1 + 1e-6), ...ks].sort((a, b) => a.t - b.t); count += ks.length; };
   const turn = keepFacing ? face[1] - m.rows[0].yaw : 0, c = Math.cos(turn / R2D), s = Math.sin(turn / R2D), whole = Math.round((face[1] - m.rows[0].yaw - turn) / 360) * 360;
   for (const id of Object.keys(m.rows[0])) if (id !== 'yaw' && id !== 'position') put(id, m.rows.map((r) => r[id]));
+  if (!limbs) for (const id in POSE) if (id !== 'torso') put(id, m.rows.map(() => (POSE[id].kind === 'vec3' ? [0, 0, 0] : 0)));
   put('rotation', m.rows.map((r) => [0, r.yaw + turn + whole, 0]));
   if (travel) put('position', m.rows.map(({ position: [x, , z] }) => [home[0] + x * c + z * s, home[1], home[2] - x * s + z * c]));
-  l.opts.body = 'posable'; l.opts.gait = false; l.opts.autoOrient = false; return count;
+  l.opts.body = 'posable'; l.opts.gait = !limbs; l.opts.jog = !limbs && !!m.jog; l.opts.autoOrient = false; return count;
 }

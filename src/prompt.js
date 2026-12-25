@@ -59,7 +59,7 @@ function subject(stage, l, t0, t1) {
   for (let i = 1; i <= N; i++) { stage.apply(t0 + ((t1 - t0) * i) / N); const q = where(stage, l.id), g = Math.hypot(q.x - last.x, q.z - last.z); path += g; top = Math.max(top, (g * N) / T); rise = Math.max(rise, q.y - a.w.y); last = q; }
   const person = l.type === 'person', p0 = posture(l, t0), p1 = posture(l, t1), g0 = gesture(l, t0), g1 = gesture(l, t1);
   if (path > 0.35 && a.c && b.c) {
-    const d = b.w.clone().sub(a.w), c = a.c, x = d.dot(c.r), f = c.f.clone().setY(0).normalize(), z = d.dot(f), v = top * 0.8, verb = person ? (v > 2.6 ? 'runs' : 'walks') : v > 4 ? 'moves quickly' : 'moves';
+    const d = b.w.clone().sub(a.w), c = a.c, x = d.dot(c.r), f = c.f.clone().setY(0).normalize(), z = d.dot(f), v = top * 0.8, verb = person ? (v > 2.6 || (l.opts.jog && v > 0.8) ? 'runs' : 'walks') : v > 4 ? 'moves quickly' : 'moves';
     const way = Math.hypot(x, z) < 0.35 ? 'around the scene' : Math.abs(x) >= Math.abs(z) ? (x > 0 ? 'from left to right' : 'from right to left') : z > 0 ? 'away from the camera' : 'toward the camera', also = Math.min(Math.abs(x), Math.abs(z)) > 0.45 * Math.max(Math.abs(x), Math.abs(z)) ? (Math.abs(x) >= Math.abs(z) ? (z > 0 ? ', moving into the distance' : ', coming closer') : x > 0 ? ', drifting right' : ', drifting left') : '';
     out.push(`${verb} ${way}${also}`);
   } else if (p0) out.push(p0 === 'standing' && p1 !== p0 ? 'starts standing' : `is ${p0}`);
