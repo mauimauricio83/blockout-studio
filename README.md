@@ -8,7 +8,7 @@ The previews have no sound.
 
 ### Blockout to finished shot
 
-Each shows a 5-second blockout beside the 720p render that Happy Wan made from it.
+Each shows a blockout beside the 720p render that Happy Wan made from it.
 
 #### Detective
 
@@ -21,6 +21,24 @@ Each shows a 5-second blockout beside the 720p render that Happy Wan made from i
 [![Grey blockout on the left, two ninjas chasing across rooftops at dusk on the right](samples/ninja-chase-side-by-side.gif)](samples/ninja-chase-side-by-side.mp4?raw=true)
 
 One continuous shot with six fast camera moves. [Get the full video](samples/ninja-chase-side-by-side.mp4?raw=true), or open the [project file](samples/ninja-chase.blockout.json) in Blockout Studio.
+
+#### Ninja corridor chase
+
+[![A blockout with plain blocks on the left, a blue ninja chased by a yellow ninja through a curved corridor on the right](samples/ninja-corridor-simple-side-by-side.gif)](samples/ninja-corridor-simple-side-by-side.mp4?raw=true)
+
+One continuous 10-second shot: a leap over a pipe, a wall run, two slides and a near miss. The people are simple blocks, so the blockout sets only the path, timing and camera, and the prompt describes how they sprint. [Get the full video](samples/ninja-corridor-simple-side-by-side.mp4?raw=true), or open the [project file](samples/ninja-corridor-simple.blockout.json) in Blockout Studio.
+
+These two reference images set the look of the characters:
+
+| Blue ninja | Yellow ninja |
+| --- | --- |
+| ![Blue ninja from the front, the back and close up](samples/ninja-corridor-blue.jpg) | ![Yellow ninja from the front, the back and close up](samples/ninja-corridor-yellow.jpg) |
+
+**Alternate: the same chase with posed figures**
+
+[![A blockout with jointed figures on the left, the same ninja chase on the right](samples/ninja-corridor-side-by-side.gif)](samples/ninja-corridor-side-by-side.mp4?raw=true)
+
+Here the blockout also sets the arms and legs. The render copies the poses closely, but the running looks stiffer. [Get the full video](samples/ninja-corridor-side-by-side.mp4?raw=true), or open the [project file](samples/ninja-corridor.blockout.json).
 
 #### Couple, captured from a clip
 
