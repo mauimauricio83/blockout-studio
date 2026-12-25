@@ -1,0 +1,8 @@
+{
+  "name": "blockout-studio",
+  "owner": { "name": "mauimauricio83" },
+  "metadata": { "description": "Blockout Studio for Claude" },
+  "plugins": [
+    { "name": "blockout-studio", "source": "./plugin", "description": "Build, preview and export 3D motion blockouts, then direct Seedance, Wan and other video models with them." }
+  ]
+}

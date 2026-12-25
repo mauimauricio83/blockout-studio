@@ -1,0 +1,17 @@
+# Blockout Studio for Claude
+
+Lets Claude build, preview and export 3D blockouts in [Blockout Studio](https://github.com/mauimauricio83/blockout-studio), and use them to direct video models through the Higgsfield connector.
+
+Needs Windows, [Node.js](https://nodejs.org) 22 or later, and Blockout Studio: download `dist/Blockout Studio.exe` from the repository and open it once.
+
+```
+claude plugin marketplace add mauimauricio83/blockout-studio
+claude plugin install blockout-studio@blockout-studio
+```
+
+Then ask, for example: "Block out a 5-second shot where a detective walks towards a woman under a street lamp while the camera circles them, then render it with Happy Wan."
+
+- Claude works in its own Blockout Studio window with its own storage, so the projects in your usual window are left alone. You can edit in Claude's window too
+- While that window is open, other programs on your computer could control it through a local port. It is not reachable from the network
+- Files are only written where you say, and existing files are not replaced unless you agree
+- Uploading to Higgsfield and rendering there happen through your own Higgsfield connector. Claude is told to show the credits and ask before each paid render
