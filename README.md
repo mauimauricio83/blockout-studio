@@ -4,7 +4,9 @@ A 3D motion blockout maker for directing video models such as Seedance and Wan. 
 
 ## Sample
 
-[Detective, side by side](samples/detective-side-by-side.mp4): a 5-second blockout on the left, and the 720p render that Happy Wan made from it on the right.
+[![Grey blockout on the left, the finished cyberpunk detective scene on the right](samples/detective-side-by-side.gif)](samples/detective-side-by-side.mp4?raw=true)
+
+A 5-second blockout on the left, and the 720p render that Happy Wan made from it on the right. The preview has no sound: [get the full video](samples/detective-side-by-side.mp4?raw=true).
 
 ## Run it
 
