@@ -99,7 +99,7 @@ On a Mac, download the `.dmg` for your computer from the [latest release](https:
 
 ## Use it from Claude
 
-[`plugin/`](plugin) connects Blockout Studio to Claude Code on Windows. Claude can build a scene from a description, look at frames of it, capture motion from a clip and export the video, then take it on to Seedance, Wan or another model through the Higgsfield connector. It asks before each paid render.
+[`plugin/`](plugin) connects Blockout Studio to Claude Code on Windows. Claude can build a scene from a description, look at frames of it, capture motion from a clip and export the video, then take it on to Seedance, Wan or another model through the Higgsfield connector. You approve the blockout, the characters and the environment or starting frame along the way, or bring your own pictures. It asks before each paid render.
 
 ```
 claude plugin marketplace add mauimauricio83/blockout-studio --sparse .claude-plugin plugin

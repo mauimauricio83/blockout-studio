@@ -1,6 +1,6 @@
 {
   "name": "blockout-studio",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Build, preview and export 3D motion blockouts in Blockout Studio, then use them to direct Seedance, Wan and other video models through Higgsfield.",
   "author": { "name": "mauimauricio83" },
   "homepage": "https://github.com/mauimauricio83/blockout-studio",
