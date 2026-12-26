@@ -49,6 +49,16 @@ These two reference images set the look of the characters:
 
 Here the blockout also sets the arms and legs. The render copies the poses closely, but the running looks stiffer. [Get the full video](samples/ninja-corridor-side-by-side.mp4?raw=true), or open the [project file](samples/ninja-corridor.blockout.json).
 
+#### Café knock knock
+
+[![A blockout with a pink and a green block at a café table on the left, a frilly 1890s Paris couple leaping up as he kicks the table away on the right](samples/cafe-knock-knock-side-by-side.gif)](samples/cafe-knock-knock-side-by-side.mp4?raw=true)
+
+A 15-second scene with hard cuts between six cameras: a knock knock joke in mid shots, a silence, then a kicked table and two fighting stances in slow motion. Each cut is a camera layer with its own start and end, and Happy Wan kept all five cuts on the same frames. It also added a small jump to a wider framing at the kick, which is not in the blockout. [Get the full video, with sound](samples/cafe-knock-knock-side-by-side.mp4?raw=true), open the [project file](samples/cafe-knock-knock.blockout.json) in Blockout Studio, or read the [prompt](samples/cafe-knock-knock-prompt.txt).
+
+| Woman | Man |
+| --- | --- |
+| ![The woman, in a rose-covered bonnet and a ruffled blush pink gown, full length and close up](samples/cafe-knock-knock-woman.jpg) | ![The man, in a pistachio green top hat and tailcoat with a lace cravat, full length and close up](samples/cafe-knock-knock-man.jpg) |
+
 #### Cliff push
 
 [![A blockout with a red and a blue block on the left, a villain shoving the hero off a cliff in a storm on the right](samples/cliff-push-side-by-side.gif)](samples/cliff-push-side-by-side.mp4?raw=true)
