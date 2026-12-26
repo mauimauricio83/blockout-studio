@@ -15,7 +15,7 @@ rmSync(`${R}/resources/default_app.asar`, { force: true });
 renameSync(`${R}/electron.exe`, `${R}/${N}.exe`);
 run('vendor/rcedit-x64.exe', [`${R}/${N}.exe`, '--set-icon', 'desktop/icon.ico', '--set-version-string', 'FileDescription', N, '--set-version-string', 'ProductName', N]);
 const A = `${R}/resources/app`; mkdirSync(A);
-writeFileSync(`${A}/package.json`, JSON.stringify({ name: 'blockout-studio', productName: N, version: '1.7.1', main: 'main.cjs' }));
+writeFileSync(`${A}/package.json`, JSON.stringify({ name: 'blockout-studio', productName: N, version: '1.9.0', main: 'main.cjs' }));
 cpSync('desktop/main.cjs', `${A}/main.cjs`); cpSync('desktop/icon.ico', `${A}/icon.ico`); cpSync(`dist/${N}.html`, `${A}/app.html`); cpSync('dist/mocap.js', `${A}/mocap.js`); for (const f of ['LICENSE', 'NOTICE']) cpSync(`node_modules/@mediapipe/tasks-vision/${f}`, `${A}/MediaPipe-${f}.txt`);
 run('C:/Windows/System32/tar.exe', ['-a', '-cf', `${W}/app.zip`, '-C', R, ...readdirSync(R)]);
 writeFileSync(`${W}/id.txt`, createHash('sha256').update(readFileSync(`${W}/app.zip`)).digest('hex').slice(0, 12));

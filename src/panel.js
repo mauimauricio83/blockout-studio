@@ -45,7 +45,7 @@ export class Panel {
   // Several layers: only what they all have. Every change goes to all of them.
   buildMany(sel, top) {
     const L = this.list, l = L[0], skip = sel.length - L.length, out = [], same = L.every((x) => x.type === l.type);
-    out.push(h('div', { class: 'ltop many' }, h('b', {}, `${sel.length} layers`), h('small', { title: L.map((x) => x.name).join(', ') }, L.map((x) => x.name).join(', '))), h('div', { class: 'hint' }, `Changes go to all of them. Drag a number to shift each by the same amount, type one to make them equal.${skip ? ` ${skip === 1 ? 'One locked layer is' : `${skip} locked layers are`} left as ${skip === 1 ? 'it is' : 'they are'}.` : ''}`));
+    out.push(h('div', { class: 'ltop many' }, h('b', {}, `${sel.length} layers`), h('small', { title: L.map((x) => x.name).join(', ') }, L.map((x) => x.name).join(', '))), h('div', { class: 'hint pad' }, `Changes go to all of them. Drag a number to shift each by the same amount, type one to make them equal.${skip ? ` ${skip === 1 ? 'One locked layer is' : `${skip} locked layers are`} left as ${skip === 1 ? 'it is' : 'they are'}.` : ''}`));
     const like = (a, b) => a.kind === b.kind && a.label === b.label && a.unit === b.unit, groups = {}, special = same ? this.options(l) : this.shared(L);
     for (const id of visibleProps(l)) if (L.every((x) => visibleProps(x).includes(id) && like(defsOf(x)[id], defsOf(l)[id]))) (groups[defsOf(l)[id].group] ||= []).push(id);
     for (const g of new Set([...Object.keys(groups), ...Object.keys(special).filter((k) => k.endsWith('^')).map((k) => k.slice(0, -1))])) out.push(this.group(g, ...(special[g + '^'] || []), (groups[g] || []).map((id) => this.prop(l, id)), ...(special[g] || [])));
@@ -88,7 +88,7 @@ export class Panel {
   options(l) {
     const o = l.opts, r = {}, solo = this.list.length === 1;
     if (l.type === 'camera') {
-      r['Transform^'] = [this.row('Aim', this.choose([['poi', 'Point of interest'], ['free', 'Free (tilt, pan, roll)'], ...this.aimList()], (x) => x.opts.aim, (l, v) => {
+      r['Transform^'] = [this.row('Aim', this.choose([['poi', 'Aim point'], ['free', 'Free (tilt, pan, roll)'], ...this.aimList()], (x) => x.opts.aim, (l, v) => {
         const n = this.stage.nodes.get(l.id), o = l.opts;
         if (v === 'free' && o.aim !== 'free' && !l.props.rotation.keys.length) { // keep the current framing when switching to free
           const e = n.root.rotation.clone().setFromQuaternion(n.root.quaternion, 'YXZ'); l.props.rotation.v = [e.x, e.y, e.z].map((x) => (x * 180) / Math.PI);

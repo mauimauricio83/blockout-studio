@@ -19,7 +19,7 @@ const icons = `${W}/icon.iconset`; mkdirSync(icons);
 for (const s of [16, 32, 128, 256, 512]) for (const k of [1, 2]) run('sips', ['-z', s * k, s * k, 'desktop/icon-1024.png', '--out', `${icons}/icon_${s}x${s}${k === 2 ? '@2x' : ''}.png`].map(String));
 run('iconutil', ['-c', 'icns', icons, '-o', `${C}/Resources/icon.icns`]);
 const plist = (k, v) => run('plutil', ['-replace', k, '-string', v, `${C}/Info.plist`]);
-for (const [k, v] of Object.entries({ CFBundleName: N, CFBundleDisplayName: N, CFBundleExecutable: N, CFBundleIdentifier: 'com.github.mauimauricio83.blockout-studio', CFBundleIconFile: 'icon.icns', CFBundleShortVersionString: version, CFBundleVersion: version, LSApplicationCategoryType: 'public.app-category.video' })) plist(k, v);
+for (const [k, v] of Object.entries({ NSMicrophoneUsageDescription: 'Blockout Studio uses the microphone when you press Record in the sound workspace.', CFBundleName: N, CFBundleDisplayName: N, CFBundleExecutable: N, CFBundleIdentifier: 'com.github.mauimauricio83.blockout-studio', CFBundleIconFile: 'icon.icns', CFBundleShortVersionString: version, CFBundleVersion: version, LSApplicationCategoryType: 'public.app-category.video' })) plist(k, v);
 const A = `${C}/Resources/app`; mkdirSync(A);
 writeFileSync(`${A}/package.json`, JSON.stringify({ name: 'blockout-studio', productName: N, version, main: 'main.cjs' }));
 cpSync('desktop/main.cjs', `${A}/main.cjs`); cpSync(`dist/${N}.html`, `${A}/app.html`); cpSync('dist/mocap.js', `${A}/mocap.js`); for (const f of ['LICENSE', 'NOTICE']) cpSync(`node_modules/@mediapipe/tasks-vision/${f}`, `${A}/MediaPipe-${f}.txt`);

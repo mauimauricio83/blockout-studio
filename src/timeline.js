@@ -1,7 +1,9 @@
-// After Effects style timeline: layers, stopwatches, bars and keyframes.
-import { S, EASES, defsOf, visibleProps, layerOut, selected, setSel, setTime, snapT, emit, commit, edited, clamp, sortKeys, uid, frameOf, lastT, addKey, val, refEnd, cuts, lineIssue, outTime, layerById } from './model.js';
+// Timeline of the scene: layers, bars and keyframes, with rows for the reference clip, takes, frames, cuts, dialogue and markers.
+import { S, EASES, defsOf, visibleProps, layerOut, selected, setSel, setTime, snapT, emit, commit, edited, clamp, sortKeys, uid, frameOf, lastT, addKey, val, refEnd, refAt, cuts, lineIssue, outTime, layerById, stretches, sameSpot, frameTime } from './model.js';
 import { curveName } from './curves.js';
+import { thumb, versions } from './bin.js';
 import { lineDialog } from './dialogue.js';
+import { cutTimes, cutClip, joinClip, partsDialog } from './parts.js';
 import { h, icon, drag, menu } from './dom.js';
 import { watch, keyNav, valueFields } from './controls.js';
 import { parentSelect } from './panel.js';
@@ -46,11 +48,20 @@ export class Timeline {
   guides() {
     const p = S.project, r = p.ref, out = []; this.mtrack = this.rbar = null;
     const row = (name, kid, cls) => { const track = h('div', { class: 'tr' }, kid); out.push(h('div', { class: 'trow ' + cls }, h('div', { class: 'tl' }, h('span', { class: 'fixn' }, name)), track)); return track; };
-    if (r) { this.rbar = h('div', { class: 'bar rbar', title: 'Reference clip. Drag to move it, drag its ends to trim.' }, h('u', { class: 'ha' }), h('span', {}, r.name), h('u', { class: 'hb' })); this.rbar.addEventListener('pointerdown', (e) => { if (!e.button) this.dragRef(e); }); row('Reference clip', this.rbar, 'rrow'); }
+    if (r) { this.rbar = h('div', { class: 'bar rbar', title: 'Reference clip. Drag to move it, drag its ends to trim.' }, h('u', { class: 'ha' }), h('span', {}, r.name), h('u', { class: 'hb' })); this.rbar.addEventListener('pointerdown', (e) => { if (!e.button) this.dragRef(e); }); this.rbar.addEventListener('contextmenu', (e) => { e.preventDefault(); this.refMenu(e); }); row('Reference clip', this.rbar, 'rrow'); }
     this.ctrack = p.layers.filter((l) => l.type === 'camera').length > 1 ? row('Cuts', null, 'crow') : null;
+    this.ktrack = p.takes.length ? row('Takes', null, 'krow') : null; this.itrack = p.frames.length ? row('Frames', null, 'irow') : null;
     this.dtrack = p.lines.length ? row('Dialogue', null, 'drow') : null;
     if (p.markers.length) this.mtrack = row('Markers', null, 'mrow');
     this.fixed.replaceChildren(...out);
+  }
+  refMenu(e) {
+    const r = S.project.ref, at = refAt({ ...r, loop: false }, S.t, S.project.duration), near = cutTimes(r).map((c) => [Math.abs(r.in + (c - r.trim) / r.speed - S.t), c]).sort((a, b) => a[0] - b[0])[0], hit = near && near[0] < 1.6 / S.project.fps;
+    menu(e.clientX, e.clientY, [{ label: 'The clip cuts here, at the playhead', disabled: at == null || hit || at < r.trim + 0.03, run: () => cutClip(at) }, { label: 'Remove the cut at the playhead', disabled: !hit, run: () => joinClip(near[1]) }, '-', { label: 'Split the clip at its cuts…', run: () => partsDialog() }]);
+  }
+  refCuts() { // white lines on the clip where it cuts
+    const r = S.project.ref, end = refEnd(r, S.project.duration); this.rbar.querySelectorAll('.rcut').forEach((x) => x.remove());
+    for (const c of cutTimes(r)) { const t = r.in + (c - r.trim) / r.speed; if (t < end) this.rbar.append(h('i', { class: 'rcut', style: `left:${(t - r.in) * this.pps}px`, title: 'The clip cuts here' })); }
   }
   dragRef(e) {
     const r = S.project.ref, D = S.project.duration, side = e.target.classList.contains('ha') ? 'in' : e.target.classList.contains('hb') ? 'out' : 'move', min = 1 / S.project.fps, a = { ...r }, end = refEnd(r, 1e9);
@@ -65,10 +76,23 @@ export class Timeline {
     const p = S.project, w = this.width, list = cuts(p); let n = 0;
     this.ctrack.replaceChildren(...list.flatMap((s, i) => {
       const a = this.x(s.a), b = this.x(s.b), out = []; if (b > -4 && a < w + 4) {
-        out.push(h('button', { class: 'cut' + (s.cam ? '' : ' none') + (s.cam && S.sel.includes(s.cam.id) ? ' on' : '') + (i % 2 ? ' odd' : ''), style: `left:${a}px;width:${Math.max(2, b - a)}px`, title: s.cam ? `${s.cam.name}, ${timecode(s.a)} to ${timecode(s.b)}` : 'No camera is live here', onclick: () => { emit('stop'); if (S.t < s.a || S.t >= s.b) setTime(s.a); if (s.cam) setSel([s.cam.id]); }, oncontextmenu: (e) => { e.preventDefault(); menu(e.clientX, e.clientY, [{ label: 'Cut to a new camera at the playhead', run: () => emit('cuthere') }, { label: 'Hide this camera', disabled: !s.cam, run: () => { s.cam.visible = false; edited(); } }]); } }, s.cam ? `${++n}  ${s.cam.name}` : 'No camera'));
+        out.push(h('button', { class: 'cut' + (s.cam ? '' : ' none') + (s.cam && S.sel.includes(s.cam.id) ? ' on' : '') + (i % 2 ? ' odd' : ''), style: `left:${a}px;width:${Math.max(2, b - a)}px`, title: s.cam ? `${s.cam.name}, ${timecode(s.a)} to ${timecode(s.b)}. Right-click for takes and frames.` : 'No camera is live here', onclick: () => { emit('stop'); if (S.t < s.a || S.t >= s.b) setTime(s.a); if (s.cam) setSel([s.cam.id]); }, oncontextmenu: (e) => { e.preventDefault(); emit('cutmenu', { e, s: s.cam && stretches(p).find((q) => q.a === s.a) }); } }, s.cam ? `${++n}  ${s.cam.name}` : 'No camera'));
       }
       if (i) out.push(h('i', { class: 'cutedge', style: `left:${a}px`, title: 'Drag to move this cut', onpointerdown: (e) => { if (!e.button) this.dragCut(e, list[i - 1], s); } })); return out;
     }));
+  }
+  // The finished take on each cut, and the pictures pinned to its start and end.
+  takeRow() {
+    const p = S.project, w = this.width, whole = p.takes.find((x) => !x.cam), all = stretches(p), list = all.length ? all : [{ a: 0, b: p.duration, n: 1 }];
+    this.ktrack.replaceChildren(...list.map((s, i) => {
+      const a = this.x(s.a), b = this.x(s.b), own = s.cam && p.takes.find((x) => x.cam && sameSpot(x, s)), x = own || whole; if (b < -4 || a > w + 4) return null; const v = x ? versions(own ? s : null).findIndex((y) => y.asset === x.asset) + 1 : 0;
+      return h('button', { class: 'cut take' + (x ? '' : ' none') + (i % 2 ? ' odd' : ''), style: `left:${a}px;width:${Math.max(2, b - a)}px`, title: x ? `${x.name}. Click for other versions.` : 'No take on this cut yet. Click to add one.', onclick: (e) => { emit('stop'); if (S.t < s.a || S.t >= s.b) setTime(s.a); emit('takemenu', { e, s: own || !whole ? (s.cam ? s : null) : null }); } }, x ? `${v ? `v${v}  ` : ''}${x.name}` : '+ Take');
+    }).filter(Boolean));
+  }
+  frameRow() {
+    const p = S.project; this.itrack.replaceChildren(...p.frames.map((x) => {
+      const t = frameTime(p, x); if (t == null) return null; const end = x.slot === 'end', b = h('button', { class: 'pin' + (end ? ' end' : ''), style: `left:${this.x(end ? t + 1 / p.fps : t)}px`, title: `${x.slot === 'start' ? 'Start frame' : end ? 'End frame' : 'Pinned frame'}: ${x.name}`, onclick: () => { emit('stop'); setTime(t); }, oncontextmenu: (e) => { e.preventDefault(); menu(e.clientX, e.clientY, [{ label: 'Go to this frame', run: () => setTime(t) }, { label: 'Unpin', run: () => { p.frames = p.frames.filter((y) => y !== x); edited(); } }]); } }); thumb(x.asset, 'image').then((u) => { if (u) b.style.backgroundImage = `url(${u})`; else b.textContent = '?'; }); return b;
+    }).filter(Boolean));
   }
   dragCut(e, left, right) {
     e.stopPropagation(); emit('stop'); const T = right.a, near = (t) => t != null && Math.abs(t - T) < 0.51 / S.project.fps, f = 1 / S.project.fps, L = S.project.layers.filter((l) => l.type === 'camera' && l.visible && (l === left.cam || l === right.cam)), ends = L.filter((l) => near(l.out)), starts = L.filter((l) => near(l.in));
@@ -179,8 +203,8 @@ export class Timeline {
     const w = this.width, ms = S.project.markers.map((m) => [m, this.x(m.t)]).filter(([, x]) => x > -4 && x < w + 4);
     this.lines.replaceChildren(...ms.map(([, x]) => h('i', { class: 'mline', style: `left:${x}px` })));
     if (this.mtrack && !this.mtrack.querySelector('input')) this.mtrack.replaceChildren(...ms.map(([m, x]) => this.marker(m, x)));
-    if (this.ctrack) this.cutRow(); if (this.dtrack) this.lineRow();
-    if (this.rbar && S.project.ref) { const r = S.project.ref, a = this.x(r.in), b = this.x(refEnd(r, S.project.duration)); this.rbar.style.left = a + 'px'; this.rbar.style.width = Math.max(3, b - a) + 'px'; }
+    if (this.ctrack) this.cutRow(); if (this.dtrack) this.lineRow(); if (this.ktrack) this.takeRow(); if (this.itrack) this.frameRow();
+    if (this.rbar && S.project.ref) { const r = S.project.ref, a = this.x(r.in), b = this.x(refEnd(r, S.project.duration)); this.rbar.style.left = a + 'px'; this.rbar.style.width = Math.max(3, b - a) + 'px'; this.refCuts(); }
     for (const { l, id, track, bar } of this.tracks) {
       track.querySelectorAll('.key,.mini').forEach((x) => x.remove());
       if (bar) { const a = this.x(l.in), b = this.x(Math.min(layerOut(l, S.project), S.project.duration)); bar.style.left = a + 'px'; bar.style.width = Math.max(3, b - a) + 'px'; }

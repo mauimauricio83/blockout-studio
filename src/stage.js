@@ -365,13 +365,20 @@ export class Stage {
   // Steps for the whole path, worked out once per set of position keys.
   stride(l, t) {
     const pr = l.props.position; if (pr.keys.length < 2) return null;
-    const o = l.opts, a = pr.keys[0].t, b = pr.keys[pr.keys.length - 1].t, open = [a <= l.in + 0.02, b >= lastT() - 0.02 || (l.out != null && b >= l.out - 0.05)], key = JSON.stringify([pr.keys, o.height, o.autoOrient, o.jog, o.walk, open, l.props.rotation]);
+    const o = l.opts, a = pr.keys[0].t, b = pr.keys[pr.keys.length - 1].t, ends = [a <= l.in + 0.02, b >= lastT() - 0.02 || (l.out != null && b >= l.out - 0.05)], key = JSON.stringify([pr.keys, o.height, o.autoOrient, o.jog, o.walk, ends, l.props.rotation]);
     let c = (this.steps ||= new Map()).get(l.id);
     if (c?.key !== key) {
       let seed = 0; for (const x of l.id) seed = (seed * 31 + x.charCodeAt(0)) % 997;
-      c = { key, a, b, ...track((x) => evalProp(pr, x, 'vec3'), (x) => evalProp(l.props.rotation, x, 'vec3')[1] * D, a - (open[0] ? 0 : 0.4), b + (open[1] ? 0 : 0.4), { height: o.height, jog: o.jog, auto: o.autoOrient, style: o.walk, open, seed: seed / 997 }) }; this.steps.set(l.id, c);
+      // A Hold keyframe with a different place after it is a jump. Nobody walks it, so each side has its own steps; without a pause in between the walk is already going.
+      const runs = [[pr.keys[0]]]; pr.keys.slice(1).forEach((k, i) => { const p = pr.keys[i]; if (p.e === 'hold' && Math.hypot(k.v[0] - p.v[0], k.v[2] - p.v[2]) > 0.02) runs.push([k]); else runs[runs.length - 1].push(k); });
+      const near = (p, q) => q[0].t - p[p.length - 1].t < 1.6 / S.project.fps;
+      c = { key, runs: runs.map((r, i) => {
+        const a = r[0].t, b = r[r.length - 1].t, open = [i ? near(runs[i - 1], r) : ends[0], i < runs.length - 1 ? near(r, runs[i + 1]) : ends[1]], fit = runs.length > 1 ? (x) => Math.min(b, Math.max(a, x)) : (x) => x; if (r.length < 2) return { a, b, open, at: () => null };
+        return { a, b, open, ...track((x) => evalProp(pr, fit(x), 'vec3'), (x) => evalProp(l.props.rotation, fit(x), 'vec3')[1] * D, a - (open[0] ? 0 : 0.4), b + (open[1] ? 0 : 0.4), { height: o.height, jog: o.jog, auto: o.autoOrient, style: o.walk, open, seed: seed / 997 }) };
+      }) }; this.steps.set(l.id, c);
     }
-    return (t < a - 0.4 && !open[0]) || (t > b + 0.4 && !open[1]) ? null : c.at(t);
+    let r = c.runs[0]; for (const x of c.runs) if (t >= x.a - 1e-6) r = x;
+    return (t < r.a - 0.4 && !r.open[0]) || (t > r.b + 0.4 && !r.open[1]) ? null : r.at(t);
   }
   target(l, t) {
     if (l.type === 'light' && l.opts.kind === 'point') return null;
@@ -400,7 +407,7 @@ export class Stage {
   }
   // Configure the program camera at time t. Returns null when no camera layer is live.
   programCamera(t) {
-    const p = S.project, l = activeCamera(p, t), c = this.cam;
+    const p = S.project, l = (this.only && layerById(this.only)) || activeCamera(p, t), c = this.cam; // only: one camera for an export, also outside its own time
     c.aspect = p.width / p.height;
     if (!l) { c.position.set(0, 1.6, 8); c.quaternion.identity(); this.lens(c, 35); c.updateMatrixWorld(); return null; }
     const n = this.nodes.get(l.id);

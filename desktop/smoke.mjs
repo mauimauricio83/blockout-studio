@@ -25,4 +25,4 @@ const checks = async () => {
 const r = await send('Runtime.evaluate', { expression: `(${checks})()`, awaitPromise: true, returnByValue: true }); if (r.result?.exceptionDetails) fail(r.result.exceptionDetails.exception?.description || 'The checks stopped with an error.');
 let bad = 0; for (const [name, pass, more] of r.result.result.value) { console.log(`${pass ? '::notice::pass' : '::error::FAIL'} ${name}${more && ` (${more})`}`); bad += !pass; }
 if (shot) writeFileSync(shot, Buffer.from((await send('Page.captureScreenshot')).result.data, 'base64'));
-await Promise.race([send('Browser.close'), wait(3000)]); child.kill(); process.exit(bad ? 1 : 0);
+await send('Runtime.evaluate', { expression: 'blockout.leave = async () => true' }); await Promise.race([send('Browser.close'), wait(3000)]); child.kill(); process.exit(bad ? 1 : 0);

@@ -1,4 +1,4 @@
-// Program monitor and 3D views: drawing, overlays, picking and direct manipulation.
+// Shot view and 3D views: drawing, overlays, picking and direct manipulation.
 import * as THREE from 'three';
 import { S, val, setVal, visibleProps, activeCamera, isLive, isLayerAim, layerById, selected, setSel, emit, commit, edited, clamp } from './model.js';
 import { drag, h } from './dom.js';
@@ -18,7 +18,7 @@ export const VIEW_MODES = [...Object.entries(ORTHO).map(([k, v]) => [k, v.label]
 export class View {
   constructor(stage, host, mode) {
     this.stage = stage; this.host = host; this.mode = mode; this.program = mode === 'program';
-    this.cv = h('canvas', { class: 'view', tabindex: 0, 'aria-label': this.program ? 'Program monitor' : '3D view' }); host.append(this.cv);
+    this.cv = h('canvas', { class: 'view', tabindex: 0, 'aria-label': this.program ? 'Shot view' : '3D view' }); host.append(this.cv);
     this.ctx = this.cv.getContext('2d');
     this.center = new V3(0, 0.9, 0); this.scale = 34;
     this.orbit = { th: 0.7, ph: 1.05, r: 16, c: new V3(0, 0.8, 0) };
@@ -301,7 +301,7 @@ export class View {
     emit('redraw');
   }
 
-  // ---- camera tool (program monitor) ----
+  // ---- camera tool (shot view) ----
   camTool(e) {
     const l = activeCamera(S.project, S.t); if (!l || l.locked) return;
     if (!S.sel.includes(l.id)) setSel([l.id]);

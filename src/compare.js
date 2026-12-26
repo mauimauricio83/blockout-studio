@@ -45,13 +45,17 @@ async function openVideo(blob) {
   if (!tr || !(await tr.canDecode())) { input.dispose?.(); throw new Error('This video cannot be read. Use an MP4 or WebM file.'); }
   return { input, tr, dur: await tr.computeDuration() };
 }
+// fps: how often to look. Without it every frame of the clip is read, and the times are those of its own frames.
 export async function readCuts(blob, fps, onProgress, signal) {
-  const v = await openVideo(blob), c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d', { willReadFrequently: true }), n = Math.max(1, Math.round(v.dur * fps)), pics = []; let last = null;
+  const v = await openVideo(blob), own = !fps; if (own) fps = Math.min(60, Math.max(5, (await v.tr.computePacketStats(120).catch(() => null))?.averagePacketRate || 30)); const when = [], c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d', { willReadFrequently: true }), n = Math.max(1, Math.round(v.dur * fps)), pics = []; let last = null;
   try {
     const it = new CanvasSink(v.tr, { width: W * 4, height: H * 4, fit: 'fill', poolSize: 2 }).canvasesAtTimestamps(Array.from({ length: n }, (_, i) => (i + 0.5) / fps));
-    for await (const q of it) { if (signal?.aborted) throw new DOMException('Stopped', 'AbortError'); last = q ? small(g, q.canvas) : last; pics.push(last || { px: new Float32Array(W * H), hist: new Float32Array(216) }); if (pics.length % 12 === 0) onProgress?.(pics.length / n); }
+    for await (const q of it) { if (signal?.aborted) throw new DOMException('Stopped', 'AbortError'); last = q ? small(g, q.canvas) : last; when.push(own && q ? q.timestamp : pics.length / fps); pics.push(last || { px: new Float32Array(W * H), hist: new Float32Array(216) }); if (pics.length % 12 === 0) onProgress?.(pics.length / n); }
   } finally { v.input.dispose?.(); }
-  return { dur: v.dur, cuts: findCuts(pics).map((i) => i / fps) };
+  return { dur: v.dur, cuts: findCuts(pics).map((i) => when[i]) };
+}
+export async function clipStills(blob, times, w, H, each) { // small pictures from a clip, letterboxed
+  const v = await openVideo(blob); try { let i = 0; for await (const q of new CanvasSink(v.tr, { width: w, height: H, fit: 'contain', poolSize: 1 }).canvasesAtTimestamps(times.map((t) => Math.min(t, v.dur - 0.01)))) { if (q) each(i, q.canvas); i++; } } finally { v.input.dispose?.(); }
 }
 
 // Blockout on the left, render on the right, with the render's own sound.

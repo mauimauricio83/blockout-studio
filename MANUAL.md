@@ -1,6 +1,6 @@
 # Blockout Studio manual
 
-For version 1.7.1. [Back to the project page](README.md)
+For version 1.9. [Back to the project page](README.md)
 
 A blockout is a simple grey scene that shows a video model what happens where: who moves, how fast, and what the camera does. You build it here, export it as a 720p video, and give that video to a model such as Seedance, Wan or Happy Wan together with a prompt. The prompt and your reference images decide how the result looks.
 
@@ -12,21 +12,24 @@ A blockout is a simple grey scene that shows a video model what happens where: w
 4. [Adding things to the scene](#4-adding-things-to-the-scene)
 5. [Moving and selecting](#5-moving-and-selecting)
 6. [Keyframes and easing](#6-keyframes-and-easing)
-7. [Keyframe assistant](#7-keyframe-assistant)
+7. [Curves and timing](#7-curves-and-timing)
 8. [People](#8-people)
 9. [Cameras and cuts](#9-cameras-and-cuts)
 10. [Light and surroundings](#10-light-and-surroundings)
 11. [Slow motion: scene speed](#11-slow-motion-scene-speed)
 12. [Dialogue](#12-dialogue)
-13. [Reference clips, motion and scenery capture](#13-reference-clips-motion-and-scenery-capture)
-14. [Shots and projects](#14-shots-and-projects)
-15. [The prompt](#15-the-prompt)
-16. [Export](#16-export)
-17. [Compare with a finished render](#17-compare-with-a-finished-render)
-18. [Getting good results from video models](#18-getting-good-results-from-video-models)
-19. [Use it from Claude](#19-use-it-from-claude)
-20. [Keyboard shortcuts](#20-keyboard-shortcuts)
-21. [Problems and answers](#21-problems-and-answers)
+13. [Reference clips and motion capture](#13-reference-clips-and-motion-capture)
+14. [The bin, takes and frames](#14-the-bin-takes-and-frames)
+15. [Sound](#15-sound)
+16. [Shots and projects](#16-shots-and-projects)
+17. [The prompt](#17-the-prompt)
+18. [Export](#18-export)
+19. [Compare with a finished render](#19-compare-with-a-finished-render)
+20. [Getting good results from video models](#20-getting-good-results-from-video-models)
+21. [Use it from Claude](#21-use-it-from-claude)
+22. [Keyboard shortcuts](#22-keyboard-shortcuts)
+23. [Settings](#23-settings)
+24. [Problems and answers](#24-problems-and-answers)
 
 ## 1. Install and open
 
@@ -42,7 +45,16 @@ Every save and export asks where to put the file. The app also remembers your op
 
 ## 2. Your first shot in ten minutes
 
-The app opens with a small demo shot. To start from nothing, choose File, New project.
+The app opens with a small demo shot. To start your own, click the **+** next to the project tabs. A few steps ask what you want to make:
+
+![The first step for a new project: from scratch or from a reference clip](screenshots/manual/new-project.png)
+
+- **From scratch** gives an empty set with a camera and a light. Choose the name, the video model, the frame, the length and the sound.
+- **From a reference clip** takes one or more videos. Say whether the clip is one shot or has cuts, and what to read from it. The app then finds the cuts, sets the frame and length to fit the clip, and opens the capture window. With several files, each becomes a shot of its own.
+
+**Skip, use my settings** makes an empty project at once. You can turn these steps off there or in [Settings](#23-settings).
+
+The rest of this section builds a shot from scratch.
 
 1. **Set the length.** Click the text at the top right that shows the size, frame rate and length. Choose your video model and set the seconds.
 2. **Add a person.** Click Person. In the panel on the left, give them a label such as HERO.
@@ -59,14 +71,14 @@ Give the video to the model as a motion or video reference, and add your descrip
 
 ![The app with a scene of six cameras. The Cuts row and the Dialogue row are at the top of the timeline](screenshots/manual/cuts.png)
 
-- **Top bar:** File menu, undo and redo, the Select and Camera tools, buttons to add things, the reference clip, Auto-key, shot settings, Help, Prompt and Export.
+- **Top bar:** File menu, undo and redo, the Select and Camera tools, buttons to add things, the reference panel, Auto-key, shot settings, Settings, Help, Prompt and Export.
 - **Project tabs:** one for each open project. A blue dot means unsaved changes.
-- **Effect controls** (left): every setting of the selected layer.
-- **Program monitor** (middle): what the live camera sees, which is what you export. Blockout, Clean and Depth switch between the three looks.
+- **Properties and Bin** (left): every setting of the selected layer, and all files of the project.
+- **Shot view** (middle): what the live camera sees, which is what you export. Blockout, Clean and Depth switch between the three looks.
 - **3D views** (right): Top, side, front, back or free perspective. The button next to the menu fits the scene.
-- **Shot tabs and timeline** (bottom): layers, bars and keyframes. The rows pinned under the ruler show the cuts, the dialogue, the reference clip and markers when there are any.
+- **Shot tabs and timeline** (bottom): layers, bars and keyframes. The rows pinned under the ruler show the cuts, takes, frames, dialogue, the reference clip and markers when there are any. **Scene** and **Sound** switch between the layers and the sound tracks.
 
-Under the program monitor are the time, the frame number, the playback buttons, loop, thirds and safe area lines (never exported), and the button to save stills.
+Under the shot view are the time, the frame number, the playback buttons, loop, thirds and safe area lines (never exported), and the button to save stills.
 
 Distances are in metres and times in seconds. In the timeline, times are written as minutes:seconds:frames.
 
@@ -80,7 +92,7 @@ Distances are in metres and times in seconds. In the timeline, times are written
 | Text | Letters standing in the scene. |
 | Camera | A new camera that takes over at the playhead. |
 | Light | A sun, a spot light or a point light. |
-| Null | An invisible handle. Attach other layers to it to move them together. |
+| Helper | An invisible handle. Attach other layers to it to move them together. |
 | 3D model… | A `.glb` file. Draco-compressed files are not supported. |
 
 ![The shape library with a search box and pictures of the objects](screenshots/manual/library.png)
@@ -95,17 +107,17 @@ Distances are in metres and times in seconds. In the timeline, times are written
 
 ## 5. Moving and selecting
 
-- **Drag an object** to move it. In perspective and in the program monitor it slides over the floor. Hold Shift to lift it.
+- **Drag an object** to move it. In perspective and in the shot view it slides over the floor. Hold Shift to lift it.
 - **Drag an arrow** to move along one axis. Hold Ctrl to snap to 0.25 m.
 - **Yellow dot in the Top view:** turns the object. Hold Shift to snap to 15°.
 - **Pink diamond:** the point that a camera or light is aimed at.
-- **Camera tool in the program monitor:** drag to orbit, right-drag to move closer or further, Shift-drag to move sideways. The wheel moves the camera, Alt with the wheel zooms the lens.
+- **Camera tool in the shot view:** drag to orbit, right-drag to move closer or further, Shift-drag to move sideways. The wheel moves the camera, Alt with the wheel zooms the lens.
 - **3D views:** the wheel zooms. Drag empty space to pan, or to orbit in Perspective.
 - **Any number:** drag to change it, click to type. Shift is faster, Ctrl is finer.
 
 In the timeline, the eye hides a layer, the dot shows only that layer, and the lock protects it. Drag a layer up or down to change its order. Drag the ends of a bar to choose when the layer is there. Drag the bar itself to move it with its keyframes. Ctrl-click selects several layers, Shift-click a range.
 
-**Several layers at once.** Select two or more layers and Effect controls shows the settings they all have. A change goes to all of them, as one undo step.
+**Several layers at once.** Select two or more layers and Properties shows the settings they all have. A change goes to all of them, as one undo step.
 
 - **Drag a number** to shift every layer by the same amount. Their differences stay.
 - **Type a number** to give all of them the same value.
@@ -136,11 +148,11 @@ A keyframe says "at this time, this property has this value". Between two keyfra
 
 A usual camera move is Ease at both ends and Smooth in between.
 
-## 7. Keyframe assistant
+## 7. Curves and timing
 
-![The keyframe assistant with ten curves and the timing tools](screenshots/manual/assistant.png)
+![The Curves and timing window with ten curves and the timing tools](screenshots/manual/assistant.png)
 
-Click **Assistant…** above the timeline, or right-click a keyframe and choose More curves. The window stays open while you work, and you can drag it by its title.
+Click **Curves and timing…** above the timeline, or right-click a keyframe and choose More curves. The window stays open while you work, and you can drag it by its title.
 
 It works on the keyframes you selected. With nothing selected, it works on all keyframes of the selected layer.
 
@@ -242,29 +254,97 @@ A line turns red when:
 
 These are warnings only. The estimate uses about 2.7 words a second with short pauses, so a fast talker can need less and a dramatic pause more.
 
-The lines go into the prompt with their times. The blockout video itself has no sound.
+The lines go into the prompt with their times. To put a voice into the video itself, record or import it: see [Sound](#15-sound).
 
-## 13. Reference clips, motion and scenery capture
+## 13. Reference clips and motion capture
 
-Click **Reference** and choose a video. It plays beside the shot and follows the timeline. You can set where it starts and its speed, loop it, and lay it over the program monitor to compare. It is never part of an export.
+Click **Reference** and choose a video. It plays beside the shot and follows the timeline. You can set where it starts and its speed, loop it, and lay it over the shot view to compare. It is never part of an export. To change to another clip, use the menu above it: each clip keeps its own timing.
 
-![The capture window follows a runner](screenshots/capture.png)
+**Capture motion…** opens one window that reads people, the camera and the surroundings together.
 
-**Capture motion** reads one person and the camera move from the clip, and makes normal keyframes.
+![The capture window: two runners are selected in the picture, with the choice between everything, people and environment on the right](screenshots/capture.png)
 
-- It works best with one continuous shot, the full body in view, and a background with fixed detail.
-- With several people in the clip, click the one you want. Capture them one after the other and they share the same space.
-- Arms and legs are off at first, because captured limbs can be jittery. The built-in walk is used instead.
-- The camera move can be smoothed, kept with its shake, or left out. You can also capture only the camera.
-- The clip should not contain cuts, and the lens should not zoom.
+1. Choose **Everything**, **People** or **Environment**.
+2. Everyone who is found has a numbered box. Click a person in the picture to select or deselect them. If someone is missing, drag **Look at** to a moment where they are clearly visible.
+3. For each person, choose which figure gets the movement: a new one, or one that is already in the scene.
+4. Click **Capture**. One undo takes all of it back.
 
-**Capture scenery** turns the background into rough grey walls, blocks and a backdrop. The camera of the clip has to travel, because a camera that only turns gives no information about distance. Plain walls, glass and water are often missed. The pieces are ordinary boxes: move, resize or delete them.
+The three choices share one camera and one scale, whoever is selected. You can capture the people now and the environment later, and both land in the same place. A second capture of the same clip is quick, because the clip is not read again as long as the app stays open.
+
+- **People** become figures with normal keyframes. It works best with the full body in view and a background with fixed detail. Arms and legs are off at first, because captured limbs can be jittery. The built-in walk is used instead.
+- **Environment** becomes rough grey walls, blocks and a backdrop. The camera of the clip has to travel, because a camera that stands still or only turns gives no information about distance. Plain walls, glass and water are often missed. The pieces are ordinary boxes: move, resize or delete them.
+- **More settings** has the arms and legs, the camera move (smoothed, with its shake, or left out), the lens, the number of keyframes and how much of the environment to build.
+- The lens of the clip should not zoom.
+
+### Clips with cuts
+
+When you open a clip, the app looks for cuts in it. They appear as white lines on the clip in the timeline, and as a button such as **3 cuts…** below the clip.
+
+![The parts of a clip with two cuts](screenshots/manual/clip-cuts.png)
+
+Click that button to see the parts. Join two parts if something was taken for a cut. Then choose what to make:
+
+- **One shot, with a camera for each part.** The shot becomes as long as the clip and keeps its edit.
+- **A separate shot for each part.** Every part gets its own shot tab, with the clip already in the right place.
+
+Fades and other soft transitions are not found. To add a cut yourself, move the playhead there and right-click the clip in the timeline. The same menu removes a cut.
+
+The capture window shows the parts above the picture. Click one to choose the people in it. All parts are read one after the other unless you set **Read** to **Only the part shown here**, and each part gets its own camera.
+
+- If the same person appears in several parts, choose the same figure for them in each. If every part shows someone else, tick **Use new figures in every part** under **More settings**.
+- Each part has its own space. The app cannot tell that a wall in one part is the same wall in another, so a person jumps to a new place at the cut. You see this in the 3D views, not in the video.
+- A part without a person, or with too little detail, is skipped, and a message says so.
 
 All of this is an estimate, and it can take a few minutes. Check the result against the clip. Only use clips that you may use.
 
 **Markers.** Press M to put a marker at the playhead, also while playing. That is a quick way to mark the beats of a clip. Keyframes, bars, cuts and lines snap to markers.
 
-## 14. Shots and projects
+## 14. The bin, takes and frames
+
+![A finished render as a take over its blockout, with the bin on the left](screenshots/manual/bin.png)
+
+**The bin** is the second tab of the left panel. It keeps every file of the project: reference clips, finished renders, start and end frames, sounds and 3D models. Click **Import…**, or drop files on the window. Double-click a file to use it, right-click it for more, or drag it onto the timeline.
+
+A blue dot means that the file is in use. A file that you take off a cut stays in the bin until you remove it. The original on your computer is never changed.
+
+**Takes.** A take is a finished render of a cut, or of the whole shot. It plays over the blockout at its place in the timeline, so you can check the movement and see the edit grow.
+
+- Right-click a cut in the Cuts row and choose **Import a take…**, or drag a clip onto it. The Takes row appears below.
+- Each new take on a cut is a new version. Click the take in the timeline, or use the menu in the Reference panel, to go back to an older one.
+- The Reference panel sets how much to skip at the start, the speed, the sound, and the strength of the overlay.
+- If you exported a cut as a separate clip with a head, the take skips that head by itself.
+- Takes follow their cut when you move it.
+
+**Start and end frames.** Right-click a cut to import a picture for its first or last frame, or to save the blockout's own first or last frame as a layout for one. The camera button under the shot view can save the first and last frame of every cut at once, and pin a picture to any moment. A pinned picture shows when the playhead stops on its frame.
+
+**What is shown.** The Reference panel shows what belongs to the playhead: a pinned frame, otherwise a take, otherwise the reference clip. Untick **Takes** there to see only the reference clip. None of it is ever part of an export.
+
+**Saving.** A normal project file remembers which files it uses, and they stay on this computer. **Save project with its files…** in the File menu makes one .zip with everything, for another computer or as a backup. Open it like any project.
+
+## 15. Sound
+
+![The sound workspace: the picture as one strip, and tracks below it](screenshots/manual/sound.png)
+
+Click **Sound** above the timeline. The layers make way for one strip of pictures, with a white line at each cut, and sound tracks below it. The ruler shows seconds of the finished video, so slow motion does not shift the sound.
+
+- **Import sound…** takes sound files, and videos for their sound. You can also drag them from the bin.
+- **Record** counts down, then records your voice while the shot plays. The red dot on a track shows where the recording goes. Wear headphones, so that the other tracks are not recorded again.
+- Drag a sound to move it, also to another track. Drag its ends to trim it. It snaps to cuts, other sounds and the playhead.
+- Each track has a volume, a mute button (M) and a button to hear only that track (S).
+- Right-click a sound to split, duplicate or delete it.
+
+**Properties of a sound.** While Sound is open, the Properties panel shows the selected sound and its track in place of the layer:
+
+- **Level:** volume, left to right, fades, and a button that brings the sound to a normal loudness.
+- **Tone:** bass, treble, a cut below and above a pitch, and the echo of a room. **Character** sets them together, for example for a telephone or a voice behind a wall.
+- **Timing:** where it starts, how much to skip, its length, and buttons to start it at the playhead or with the cut.
+- **Track:** its use, volume and balance.
+
+**Guide or final sound.** Click **G** on a track, or set **Use** in the panel, to make it a guide. You hear a guide while you work, but it is left out of exported videos and sound files. Use it for a rough voice, or for music that only sets the timing. Guide tracks have stripes. The export window says when some are left out.
+
+The other tracks play with the shot and go into the exported video, also into separate clips. In heads and tails that show a still picture there is no sound.
+
+## 16. Shots and projects
 
 A project can have several shots, each with its own length and layers. The + next to the shot tabs adds a blank shot, a copy, or one that continues from the last frame of the open shot. Right-click a tab to rename, move or delete it. Right-click a layer to copy it to the other shots.
 
@@ -272,9 +352,11 @@ Use shots for separate renders. Use cuts, in section 9, for camera changes insid
 
 Several projects can be open at once, each with its own undo history. Copy a layer in one project and paste it in another.
 
-**Shot settings** (the text at the top right) hold the video model, length, frame rate, and landscape or portrait. Choosing a model shows warnings when the shot does not fit it. The limits come from third-party sources, so check them with the service you use.
+When you close the window with changes that are not saved to a file, the app asks whether to save them first. If you close without saving, the projects are still open the next time you start the app on the same computer.
 
-## 15. The prompt
+**Shot settings** (the text at the top right) hold the video model, length, frame rate, and the shape of the picture: 21:9, 2:1, 16:9, 3:2, 4:3, 1:1, 3:4, 2:3 or 9:16, always 720 pixels on the short side. Pick the shape that your video model will render, because not every model offers all of them. Choosing a model shows warnings when the shot does not fit it. The limits come from third-party sources, so check them with the service you use.
+
+## 17. The prompt
 
 ![The prompt window with the action, the cuts, the dialogue and the camera](screenshots/manual/prompt.png)
 
@@ -287,7 +369,7 @@ It is a draft of the action only. Add:
 - how the bodies move, if you used simple blocks
 - one sentence that says what the blockout is for, such as: "Follow the camera move, timing and positions of the reference video exactly. Do not show grey figures, labels or a grid."
 
-## 16. Export
+## 18. Export
 
 Click **Export**, or press Ctrl+M.
 
@@ -297,11 +379,32 @@ Click **Export**, or press Ctrl+M.
 | Clean video | No labels or grid. Use it if labels show up in your renders |
 | Depth video | Near is white, far is black. For depth-controlled workflows such as Wan VACE |
 | First and last frame | PNG pictures, for models that take a start or end image |
-| Prompt | The text of section 15 |
+| Prompt | The text of section 17 |
+| Sound as a WAV file | The sound tracks alone, for models that take a voice or music track. Only shown when there is sound |
 
-Videos are H.264 MP4, 1280 × 720 or 720 × 1280, without sound. You can export only part of the shot, or all shots at once. With one file you choose its name, with several you choose a folder. Existing files are not overwritten in a folder.
+Videos are H.264 MP4, in the shape set in the shot settings. If the shot has sound tracks, their sound is in the videos unless you untick **Put the sound into the videos**. You can export only part of the shot, or all shots at once. With one file you choose its name, with several you choose a folder. Existing files are not overwritten in a folder.
 
-## 17. Compare with a finished render
+**Save as** decides how a shot with cuts, or a project with several shots, is saved:
+
+| Save as | What you get |
+| --- | --- |
+| One video | The shot with its cuts |
+| One video for each shot | A file for every shot tab |
+| One video with all shots in a row | All shot tabs joined, in their order |
+| A separate clip for each camera | A new folder with a numbered clip for every camera |
+
+![The export window with a separate clip for each camera, and heads and tails](screenshots/manual/export-clips.png)
+
+**Heads and tails.** Separate clips can have extra time before and after the part that you use. It gives you room to cut, and it helps with models that do not accept short clips.
+
+- **Head** and **Tail** are added to every clip.
+- **Shortest clip** makes short clips longer until they reach that length. It starts with the minimum of the video model in the shot settings. For Wan, the number of frames is also rounded up to one that it accepts.
+- **The action carrying on** shows what happens before and after the cut, seen by the same camera. Before the start and after the end of the shot there is nothing more to show, so the picture stands still there.
+- **A still picture** holds the first and last frame. Use it when people jump to another place at the cut, as they do in a captured clip with cuts.
+
+The folder also gets **Clip list.txt**, which says which part of each clip to keep after rendering. If you tick Prompt or First and last frame, every clip gets its own.
+
+## 19. Compare with a finished render
 
 ![A blockout and its render side by side, with a green mark for each cut that matches](screenshots/manual/compare.png)
 
@@ -313,9 +416,11 @@ Open the project, choose File, **Compare with a render…**, and pick the video 
 - It tells you when the render is longer or shorter than the blockout.
 - **Save side by side…** makes one video of both, with the sound of the render.
 
+To watch a render on the timeline instead, or to keep several versions, place it as a take: see [The bin, takes and frames](#14-the-bin-takes-and-frames).
+
 It checks timing only. It cannot tell whether the acting or the look is right. Soft transitions such as fades are not found, and a cut between two very similar pictures can be missed.
 
-## 18. Getting good results from video models
+## 20. Getting good results from video models
 
 - **Use simple blocks for action**, and describe the running, jumping or fighting in the prompt. A model copies stiff arms and legs if you show them.
 - **Say that the blocks are only stand-ins,** and that their stiffness must not be copied.
@@ -326,9 +431,9 @@ It checks timing only. It cannot tell whether the acting or the look is right. S
 - **Use reference images** for faces, clothes and places. The blockout says nothing about those.
 - **Change one thing at a time** between renders, and compare each with the blockout.
 
-## 19. Use it from Claude
+## 21. Use it from Claude
 
-The [plugin](plugin/README.md) lets Claude Code on Windows build scenes from a description, look at them, capture motion, export, and compare renders. With the Higgsfield connector it can also make the finished video. It asks for your approval of the blockout, the characters, the look and each paid render.
+The [plugin](plugin/README.md) lets Claude Code on Windows build scenes from a description, look at them, capture motion, export, and compare renders. With the Higgsfield connector it can also make the finished video. It can also bring finished renders back into the project as takes, switch between versions, and look at a take next to the blockout. It asks for your approval of the blockout, the characters, the look and each paid render.
 
 ```
 claude plugin marketplace add mauimauricio83/blockout-studio --sparse .claude-plugin plugin
@@ -337,7 +442,7 @@ claude plugin install blockout-studio@blockout-studio
 
 Example: "Block out a 5-second shot where a detective walks towards a woman under a street lamp while the camera circles them."
 
-## 20. Keyboard shortcuts
+## 22. Keyboard shortcuts
 
 On a Mac, use Cmd for Ctrl and Option for Alt.
 
@@ -354,7 +459,7 @@ On a Mac, use Cmd for Ctrl and Option for Alt.
 | [ ] | Move the start or end of the layer to the playhead |
 | Alt+[ ] | Trim the layer to the playhead |
 | Ctrl+D | Duplicate the layer |
-| Ctrl+Shift+D | Split the layer |
+| Ctrl+Shift+D | Split the layer, or the selected sound |
 | Ctrl+C / Ctrl+V | Copy or paste keyframes or layers |
 | Ctrl+Z / Ctrl+Shift+Z | Undo or redo |
 | Ctrl+N / Ctrl+O / Ctrl+S / Ctrl+W | New, open, save, close project |
@@ -366,9 +471,24 @@ On a Mac, use Cmd for Ctrl and Option for Alt.
 
 In the timeline, Ctrl with the wheel zooms and Shift with the wheel scrolls.
 
-## 21. Problems and answers
+## 23. Settings
 
-**The program monitor is empty or says there is no camera.** No visible camera covers the playhead. Look for a grey block in the Cuts row, and check the eye of the camera layer.
+![The settings window](screenshots/manual/settings.png)
+
+Click **Settings** at the top right.
+
+- **Body tracking.** Automatic uses the graphics card, which is several times faster for each frame. It takes a few seconds longer to start, so very short clips gain little. Both find the same movement to within a fraction of a percent.
+- **Camera solving.** The number of processor threads that work out the camera move of a clip. The result is always the same.
+- **Video encoding.** Automatic uses the video encoder of the graphics card when there is one.
+- **New projects.** Whether the steps for a new project appear, and the picture shape, frame rate, length and video model for projects you start from now on.
+- **Recording.** The microphone and the countdown.
+- **Storage.** How much space imported files may take on this computer.
+
+The 3D views and exported frames are always drawn by the graphics card, of any brand. There is no switch for CUDA or OpenCL, because the app reaches the graphics card through WebGL instead.
+
+## 24. Problems and answers
+
+**The shot view is empty or says there is no camera.** No visible camera covers the playhead. Look for a grey block in the Cuts row, and check the eye of the camera layer.
 
 **My person slides instead of walking.** "Walk or run while moving" is off, or the body is a simple block, which never moves its legs.
 
@@ -376,7 +496,13 @@ In the timeline, Ctrl with the wheel zooms and Shift with the wheel scrolls.
 
 **The video is longer than the timeline.** Scene speed is on. Set it to 100% and remove its keyframes for normal speed.
 
-**The reference clip is missing.** Projects do not contain the clip. Click "Find the clip…" and choose it again.
+**A clip, picture or sound is missing.** A normal project file does not contain them. Click **Find file…** and choose it again, and everything that used it works again. To avoid this, use File, **Save project with its files…**.
+
+**Recording does not start.** Allow desktop apps to use the microphone in the privacy settings of the computer, and check the microphone under [Settings](#23-settings).
+
+**A capture fails or looks wrong since version 1.9.** Body tracking now runs on the graphics card. Set it to Processor under [Settings](#23-settings) and try again.
+
+**The app found a cut that is not there, or missed one.** Join the parts, or add the cut by hand: see [Clips with cuts](#clips-with-cuts).
 
 **A clip or render does not open.** Convert it to an H.264 MP4.
 

@@ -12,7 +12,7 @@ A blockout is a simple grey 3D scene with labelled people and objects. Exported 
 ## 1. Build the blockout
 
 1. Settle the shot from what the user said: who, where, what happens, how the camera moves, how long. Fill small gaps yourself and say what you chose.
-2. `new_scene` with all layers in one call. Set `target` for the model you will use (`seedance2`, `wanvace`, `wan5b`); leave it out for others.
+2. `new_scene` with all layers in one call. Set `target` for the model you will use (`seedance2`, `wanvace`, `wan5b`); leave it out for others. Set `aspect` to the shape the user wants, and check with `models_explore` that the video model renders it.
 3. `preview` at five or six moments, and look at the picture. Check that people are in frame, face the right way and do not pass through things, and that the camera move reads. Fix with `edit_scene`, then preview again.
 4. **Approval 1: the blockout.** Show it and ask whether the motion, timing and camera are right. In the same message, ask how to settle the look (section 4). The app window stays open, so they can adjust the scene by hand. Call `get_scene` first if they may have.
 
@@ -30,6 +30,7 @@ What works well:
 - Dialogue: put every line in `lines`. It lands in the draft prompt at the right second. Act on the warnings: give a line more time, shorten it, or move the cut. When the tone matters, say it in `delivery`.
 - Seated people: `pose: "Sit"` works for simple and posed bodies. Keyframe `sit` from 0 to 100 to sit down.
 - Cuts: give each camera its own `from` and `to`. The result lists the cuts as the video will show them.
+- Sound: `import_media` with `as: "sound"` puts a voice, music or effect on a track. It is in the exported video; use `wav` in `export_video` for models that take a separate sound file, and `sound: false` if a model should not hear it.
 - Mechanical, comic or stylised moves: add a `curve` such as back, bounce or expo to a keyframe. Leave it out for natural movement.
 
 ### Action with simple bodies
@@ -47,15 +48,17 @@ In the prompt, say that the blocks are stand-ins without arms or legs, used only
 
 ## 2. Or start from a clip
 
-`use_clip` with `match_length`, then `capture_motion` for each person, or `camera_only`. It needs one shot without cuts, fixed detail in the background, and mostly full bodies. Leave `limbs` off for smooth results; turn it on when gestures matter. It takes minutes, so tell the user, and keep calling `job_status`. The result is an estimate: preview it against the clip.
+`use_clip` with `match_length`, then `capture_motion`. It reads everyone in the clip and the camera in one pass; name the figures with `layers`, from left to right, or use `layer` and `who` for one person, `camera_only` for the camera alone. (Before Blockout Studio 1.9 it takes one person at a time.) If the clip has cuts, the result of `use_clip` lists its parts: each is captured by itself with its own camera, and places in one part do not line up with those in another. Use `part` for one of them, for example when each part shows someone else. It needs fixed detail in the background, and mostly full bodies. Leave `limbs` off for smooth results; turn it on when gestures matter. It takes minutes, so tell the user, and keep calling `job_status`. The result is an estimate: preview it against the clip.
 
-When the place matters too, call `capture_scenery` after the people. It turns the background into rough walls, blocks and a backdrop in the same space. It only works when the camera of the clip travels, and it misses plain walls, glass and water, so preview it, remove what is wrong and add what is missing with `edit_scene`. The pieces are named Wall 1, Block 1 and so on: say in the prompt what they stand for.
+When the place matters too, use `what: everything`, or call `capture_scenery` later: both share one camera and one scale with the people. It turns the background into rough walls, blocks and a backdrop in the same space. It only works when the camera of the clip travels, and it misses plain walls, glass and water, so preview it, remove what is wrong and add what is missing with `edit_scene`. The pieces are named Wall 1, Block 1 and so on: say in the prompt what they stand for.
 
 Only capture clips the user has given you.
 
 ## 3. Export
 
-Ask where to save if the user has not said. `export_video` with the full pass is the usual reference. Add `depth` for models that take a depth video, `clean` if labels leak into the render, and `stills` for models that take a first or last frame. `save_project` keeps the scene editable.
+Ask where to save if the user has not said. `export_video` with the full pass is the usual reference. Add `depth` for models that take a depth video, `clean` if labels leak into the render, and `stills` for models that take a first or last frame. `save_project` keeps the scene editable; with `with_files` it also holds every clip, take, picture and sound.
+
+For a shot with cuts, ask whether to render it in one go or camera by camera. One go keeps people and light alike but needs a model that follows cuts. Camera by camera gives more control: use `separate_clips`, which saves each camera as its own video in a folder. Models have a shortest length, so set `shortest` to it (check with `models_explore`), and add half a second of `head` and `tail` to cut with. `Clip list.txt` says which part of each clip to keep after rendering.
 
 The result includes a draft prompt for the action and camera. Add the look to it: who the people are, the place, light, lens and style. Say that the blockout is only for motion and layout, for example: "Follow the camera move, timing and positions of the reference video exactly. Do not show grey figures, labels or a grid."
 
@@ -71,9 +74,11 @@ Making images needs the Higgsfield connector. Before the first paid image, give 
 
 **Approval 2a: characters.** Describe each person in a line first: age, face, hair, clothes, colours. Then make one image per person, full length and chest-up on a plain background. Show them all together and wait for a yes or for changes. Redo only what the user wants changed. Skip this when the shot has no recognisable people.
 
-**Approval 2b: environment and starting frame.** Once the characters are approved, make one starting frame: the first moment of the shot as it should look when finished, with place, light, colours, style and the approved characters in position. Use the first still from `export_video` with `stills` as the layout reference and the character images as references. Say that the grey still is only for layout. Check that it matches the blockout's framing before you show it. Then ask about the environment and the style.
+**Approval 2b: environment and starting frame.** Once the characters are approved, make one starting frame: the first moment of the shot as it should look when finished, with place, light, colours, style and the approved characters in position. Use the first still from `export_frames` as the layout reference and the character images as references. Say that the grey still is only for layout. Check that it matches the blockout's framing before you show it. Then ask about the environment and the style.
 
 - If the first moment does not show the place well, use a `preview` moment that does, and call it a look frame.
+- `export_frames` saves the first and last frame of every cut. When each camera is rendered by itself with a start or end frame, make those pictures from them.
+- Put approved pictures into the project with `import_media` and `as: "start_frame"` or `"end_frame"`, so that they are kept with their cut.
 - For cuts, make one look frame for each different place or direction of view, not one for each cut.
 - If the user wants to approve only the place, make it without people.
 
@@ -93,3 +98,13 @@ This needs the Higgsfield connector. If its tools are missing, give the user the
 4. **Approval 3: the render.** Say which approved images go in. Give the model, length, resolution and credits, and wait for a yes. Ask again for each further paid render, unless the user already approved that many.
 5. `generate_video`, then `jobs_wait`.
 6. Download the render and use `compare_render`: it checks the cuts and the length, and saves both side by side if you give it a path. A jump that is not in the blockout is worth telling the user about. Then compare the pictures yourself at the same moments, and with the approved characters and environment. If the camera, the positions or the look are off, say so and suggest one change, such as a simpler move or a shorter shot, before asking about another render.
+
+## 6. Bring takes back
+
+Blockout Studio keeps the whole shot together, so work there from first blockout to last take.
+
+1. After each render, download it and use `import_media` with `as: "take"` and its `cut`. For clips rendered camera by camera, give all files in the order of the cuts and leave `cut` out. A head that was exported with `separate_clips` is skipped by itself. Put the model, the settings and what differs from the last try in `note`.
+2. `preview` with `takes: "beside"` and moments from every cut. Judge position, timing, camera and look. The user can play the takes over the blockout in the open window.
+3. Every version stays in the bin. `get_media` lists them, and `use_media` puts an earlier one back. Ask the user which take they prefer when it is a matter of taste; do not remove takes unless they ask.
+4. To redo one cut, render only that cut again. The approved takes on the other cuts stay.
+5. At the end, offer `save_project` with `with_files`.

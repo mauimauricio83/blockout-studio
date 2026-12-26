@@ -6,10 +6,10 @@ A 3D motion blockout maker for directing video models such as Seedance and Wan. 
 
 *A camera move being edited: every zip of the camera is a pair of keyframes on the timeline, and its path shows in the top and side views.*
 
-| Motion and camera capture | Scenery capture |
+| Motion capture | The result |
 | --- | --- |
-| [![The capture window follows a runner, with a blue skeleton over the body and yellow points on the background](screenshots/capture.png)](screenshots/capture.png) | [![A captured bridge: two blocky runners, one blue and one orange, beside a railing, with the original clip in the reference panel](screenshots/scenery.png)](screenshots/scenery.png) |
-| Reading a runner and the camera move from a reference clip. Blue is the body, yellow the fixed points in the background. | The same kind of clip turned into a blockout: people, camera and railing, all read from the video in the panel on the left. |
+| [![The capture window with two runners selected in the picture, and the choice between everything, people and environment](screenshots/capture.png)](screenshots/capture.png) | [![A captured bridge: two blocky runners, one blue and one orange, in front of a railing, with the original clip in the reference panel](screenshots/scenery.png)](screenshots/scenery.png) |
+| One window reads people, camera and environment from a reference clip. Click a person to select or deselect them. | The same kind of clip turned into a blockout: people, camera and railing, read in one pass from the video in the panel on the left. |
 
 ## Download
 
@@ -130,19 +130,30 @@ It needs [Node.js](https://nodejs.org) 22 or later, and Blockout Studio opened o
 ## What it does
 
 - Several projects open at once, each in its own tab with its own undo history. A blue dot marks changes that are not saved to a file, and layers can be copied from one project to another
-- Timeline with keyframes and easing, program monitor, effect controls, and top and side 3D views
+- Timeline with keyframes and easing, shot view, properties, and top and side 3D views
 - Posable people with 16 poses, and automatic walking and running that follows measured human movement: steps change with speed, planted feet stay put, and there are six walking styles. Simple block people can stand and sit
 - Shape library with 42 everyday objects at real size: furniture, vehicles, buildings, props and animals
 - Several cameras in one shot, with a row that shows the cuts and lets you drag them
 - Scene speed: one curve that slows or speeds up people, objects and camera together
 - Dialogue lines on the timeline. They go into the prompt, with a warning when a line does not fit its time or crosses a cut
-- Keyframe assistant with ten curves such as bounce, elastic and back, plus tools to reverse, space, stretch and stagger keyframes
+- Curves and timing window with ten curves such as bounce, elastic and back, plus tools to reverse, space, stretch and stagger keyframes
 - Comparison with a finished render: finds its cuts, flags those that do not match, and saves both side by side
+- Cut detection for reference clips: splits a clip with several shots into cameras or separate shots, and captures each part by itself
+- Project bin for clips, renders, pictures, sounds and 3D models. Renders can be laid over their cut as takes, with every version kept and selectable
+- Start and end frames for each cut: import pictures, or save the blockout's own frames as a layout for them
+- Sound workspace: the picture as one strip, with tracks for imported sounds and recordings of your voice. It plays with the shot and goes into the exported video, or stays out of it as a guide. Each sound has volume, balance, fades, tone and echo
+- Steps for a new project: from scratch or from one or more clips, with cuts found, the frame and length fitted, and the capture window opened for you
+- Asks to save when you close the window with unsaved changes
+- Nine picture shapes from 21:9 to 9:16
+- Settings for graphics card and processor use, new projects, microphone and storage
+- One .zip with the project and all its files, for another computer or as a backup
 - Reference clip panel that follows the timeline, with markers and a see-through overlay (never exported)
-- Motion capture from the reference clip: reads one person at a time (click the one you want if there are several) and writes editable keyframes for the path across the floor, the direction they face, the lean of the body and the head. Arms and legs use the built-in walk by default; tick "Track arms and legs too" to read them from the clip, which can be jittery. Running is recognised from the bend of the knees and arms, also in slow motion. Several people from one clip share the same space. Works best with the full body in view. Jumps, fingers and faces are not captured, and the path is an estimate
-- Camera tracking from the reference clip: follows fixed points in the background, works out the lens, and copies the camera's pan, tilt and travel to the shot camera, smoothed or with its handheld shake. Use it with a person or on its own. It needs some fixed detail in the background, a single shot without cuts, and a lens that does not zoom. Its size in metres is an estimate
-- Scenery from the reference clip, with its own button: turns the background into rough grey walls, blocks and a distant backdrop, in the same space as the people and the camera. The camera of the clip has to travel, because one that stands still or only turns does not show how far away things are. Plain walls, glass, water and moving things are often missed. The pieces are ordinary boxes that you can move, resize or delete
+- Motion capture from the reference clip, in one window: people, the camera move and the environment, together or one at a time. All of it shares one camera and one scale. Click people in the picture to select or deselect them
+  - People get editable keyframes for the path across the floor, the direction they face, the lean of the body and the head. Arms and legs use the built-in walk by default, and can be read from the clip too, which can be jittery. Works best with the full body in view. Jumps, fingers and faces are not captured, and the path is an estimate
+  - The camera's pan, tilt and travel are copied to the shot camera, smoothed or with the handheld shake. It needs fixed detail in the background and a lens that does not zoom. The size in metres is an estimate
+  - The environment becomes rough grey walls, blocks and a distant backdrop. The camera of the clip has to travel for this. Plain walls, glass, water and moving things are often missed
 - Several shots per project, continued from the last frame or duplicated
+- One video, or a separate clip for each camera in a folder of its own, with heads, tails and a shortest length for models that need one
 - Exports: blockout, clean (no labels or grid) and depth video, first and last frame, and a text prompt
 - Presets and warnings for Seedance 2.0, Wan VACE and Wan 5B. Their limits come from third-party sources, so check them against the service you use
 - GLB model import (Draco compression is not supported)
@@ -174,5 +185,5 @@ Motion capture needs one download that is not in this repository: save [pose_lan
 ## Credits
 
 - Walking is based on data from Fukuchi, Fukuchi and Duarte, [A public dataset of overground and treadmill walking kinematics and kinetics in healthy individuals](https://doi.org/10.7717/peerj.4640), PeerJ, 2018 (CC BY 4.0). Running is based on data from the same authors, [A public dataset of running biomechanics and the effects of running speed on lower extremity kinematics and kinetics](https://doi.org/10.7717/peerj.3298), PeerJ, 2017 (CC BY 4.0). The averages were simplified and adapted to a blocky figure
-- The curves of the keyframe assistant follow Robert Penner's easing equations
+- The ten extra curves follow Robert Penner's easing equations
 - [Three.js](https://threejs.org), [Mediabunny](https://mediabunny.dev), [Electron](https://www.electronjs.org) and [MediaPipe](https://github.com/google-ai-edge/mediapipe)

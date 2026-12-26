@@ -118,7 +118,9 @@ const GLIDE = 0.3, sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], cen
 const miss = (c, X, u, v, F) => { const Y = app(c.R, X), z = Y[2] + c.t[2]; return z < 0.02 ? 99 : Math.hypot((F * (Y[0] + c.t[0])) / z - u, (F * (Y[1] + c.t[1])) / z - v); };
 
 // Works out the camera for every frame from the tracks. lens: millimetres on full frame.
-export function solveCamera(T, { lens = 28, fps = 24, light = false } = {}) {
+export function solveCamera(T, opt) { const j = prepare(T, opt); let best = null; for (let i = 0; i < j.starts; i++) { const b = j.start(i); if (!best || b.c < best.c) best = b; } return j.finish(best); }
+// The same in steps. Nearly all the time goes into the starts, and they do not depend on each other, so several processor cores can share them (see campool.js).
+export function prepare(T, { lens = 28, fps = 24, light = false } = {}) {
   const F = (lens / 36) * Math.max(T.w, T.h), cx = T.w / 2 - 0.5, cy = T.h / 2 - 0.5, n = T.n, step = Math.max(1, Math.round(fps / (light ? 4 : 6)), light ? Math.ceil(n / 60) : 1), K = []; for (let f = 0; f < n; f += step) K.push(f); if (K[K.length - 1] !== n - 1) K.push(n - 1);
   const seen = (t, f) => { const p = t.p[f - t.f]; return p && f >= t.f ? [p[0] - cx, p[1] - cy] : null; };
   let all = T.tracks.map((t) => ({ t, o: K.map((f, k) => { const p = seen(t, f); return p && [k, ...p]; }).filter(Boolean) })).filter((p) => p.o.length >= 3);
@@ -144,18 +146,24 @@ export function solveCamera(T, { lens = 28, fps = 24, light = false } = {}) {
   const tc = [I()], tp = []; for (const p of all) p.X = null; for (const p of all) if (p.o[0][0] === 0) { p.X = unit(tc[0].R, tc[0].t, p.o[0], 1); tp.push(p); }
   grow(true, 1, tc, tp); const turnErr = rate(tc, tp);
   // 2. Turning and travelling. Starts from a stretch with enough change of viewpoint.
-  let best = null; if (turnErr > 0.35) {
-    let m = Math.min(K.length, 4); const spread = (k) => { const c = [I(), I()], s = all.filter((p) => p.o[0][0] === 0 && p.o.some((o) => o[0] === k)).map((p) => ({ X: unit(I().R, [0, 0, 0], p.o[0], 1), o: [[0, ...p.o.find((o) => o[0] === k).slice(1)]] })); if (s.length < 12) return -1; pose([c[1]], s, F, true); return med(s.map((p) => miss(c[1], p.X, p.o[0][1], p.o[0][2], F))); };
+  let m = Math.min(K.length, 4); const need = turnErr > 0.35;
+  if (need) {
+    const spread = (k) => { const c = [I(), I()], s = all.filter((p) => p.o[0][0] === 0 && p.o.some((o) => o[0] === k)).map((p) => ({ X: unit(I().R, [0, 0, 0], p.o[0], 1), o: [[0, ...p.o.find((o) => o[0] === k).slice(1)]] })); if (s.length < 12) return -1; pose([c[1]], s, F, true); return med(s.map((p) => miss(c[1], p.X, p.o[0][1], p.o[0][2], F))); };
     while (m < K.length) { const s = spread(m - 1); if (s < 0) { m = Math.max(4, m - 1); break; } if (s > 3) break; m++; }
-    // Several starting guesses, each solved loosely at first and then tighter, so that a poor start does not throw good points away.
-    const flat = () => 1, floor = (v) => clamp(1 / (1 + (2.2 * v) / T.h), 0.4, 1.6); // nearer towards the bottom of the picture
-    for (const near of [flat, floor]) for (const guess of [[0, 0, 0], [0, 0, -0.15], [0, 0, 0.15], [0.15, 0, 0], [-0.15, 0, 0], [0, 0.15, 0], [0, -0.15, 0]]) {
-      const cams = [], live = []; for (const p of all) { p.X = null; p.bad = null; } for (let k = 0; k < m; k++) cams.push({ R: tc[k].R, t: guess.map((v) => (v * k) / (m - 1)) });
-      for (const p of all) { const o = p.o.filter((q) => q[0] < m); if (o.length < 3) continue; p.X = unit(cams[o[0][0]].R, [0, 0, 0], o[0], near(o[0][2])); live.push(p); }
-      const view = live.map((p) => ({ p, X: p.X, o: p.o.filter((o) => o[0] < m) })); for (const cut of [20, 6]) loosely(cut, () => adjust(cams, view, F, { rounds: 25, still: STILL / 10 })); const c = adjust(cams, view, F, { rounds: 25, still: STILL }); for (const v of view) v.p.X = v.X;
-      if (!best || c < best.c) best = { c, cams: cams.map((x) => ({ ...x })), live: live.map((p) => [p, p.X]) };
-    }
-    const cams = best.cams, live = []; for (const p of all) { p.X = null; p.bad = null; } for (const [p, X] of best.live) { p.X = X; live.push(p); }
+  }
+  // Several starting guesses, each solved loosely at first and then tighter, so that a poor start does not throw good points away.
+  const flat = () => 1, floor = (v) => clamp(1 / (1 + (2.2 * v) / T.h), 0.4, 1.6); // nearer towards the bottom of the picture
+  const tries = [flat, floor].flatMap((near) => [[0, 0, 0], [0, 0, -0.15], [0, 0, 0.15], [0.15, 0, 0], [-0.15, 0, 0], [0, 0.15, 0], [0, -0.15, 0]].map((guess) => [near, guess]));
+  const start = (i) => {
+    const [near, guess] = tries[i];
+    const cams = [], live = []; for (const p of all) { p.X = null; p.bad = null; } for (let k = 0; k < m; k++) cams.push({ R: tc[k].R, t: guess.map((v) => (v * k) / (m - 1)) });
+    for (const p of all) { const o = p.o.filter((q) => q[0] < m); if (o.length < 3) continue; p.X = unit(cams[o[0][0]].R, [0, 0, 0], o[0], near(o[0][2])); live.push(p); }
+    const view = live.map((p) => ({ p, X: p.X, o: p.o.filter((o) => o[0] < m) })); for (const cut of [20, 6]) loosely(cut, () => adjust(cams, view, F, { rounds: 25, still: STILL / 10 })); const c = adjust(cams, view, F, { rounds: 25, still: STILL }); for (const v of view) v.p.X = v.X;
+    const no = new Map(all.map((p, k) => [p, k])); return { c, cams: cams.map((x) => ({ ...x })), live: live.map((p) => [no.get(p), p.X]) };
+  };
+  const finish = (best) => {
+  if (best) {
+    const cams = best.cams, live = []; for (const p of all) { p.X = null; p.bad = null; } for (const [k, X] of best.live) { const p = all[k]; p.X = X; live.push(p); }
     refine(false, cams, live, 10); grow(false, m, cams, live); if (mend(cams, live, K)) refine(false, cams, live, 15); best = { cams, live, err: rate(cams, live) };
   }
   // Keep the simpler answer unless travelling explains clearly more.
@@ -164,6 +172,8 @@ export function solveCamera(T, { lens = 28, fps = 24, light = false } = {}) {
   const out = []; for (let k = 0, f = 0; f < n; f++) { while (k < K.length - 2 && K[k + 1] <= f) k++; const s = (f - K[k]) / (K[k + 1] - K[k] || 1), c = { R: cams[s < 0.5 ? k : k + 1].R, t: cams[k].t.map((v, i) => v + (cams[k + 1].t[i] - v) * s) }; if (s > 0 && s < 1) { const here = pts.map((p) => { const q = seen(p.t, f); return q && !p.bad?.has(k) && !p.bad?.has(k + 1) && { X: p.X, o: [[0, ...q]] }; }).filter(Boolean); if (here.length >= 8) pose([c], here, F, !travels); } out.push(c); }
   const z = travels ? med(pts.filter((p) => p.o[0][0] === 0).map((p) => p.X[2])) : 1;
   return { frames: out.map((c) => ({ R: c.R, C: centre(c) })), travels, turnErr, err: travels ? best.err : turnErr, points: pts.length, depth: z, cloud: travels ? pts.filter((p) => p.o.length >= 4).map((p) => p.X) : [], enough: med(K.map((_, k) => all.filter((p) => p.o.some((o) => o[0] === k)).length)) >= 15 };
+  };
+  return { starts: need ? tries.length : 0, start, finish };
 }
 // When everything nearby is hidden for a moment (a lamp post sweeping past), only far-off points link what comes before with what comes after. Those say how the
 // camera turned but not how far it went, so the size of the move may jump there. Find such weak spots and let the camera carry on at the speed it had.
@@ -194,12 +204,13 @@ function pose(c, here, F, turnOnly, near = null) { // one camera against known p
 }
 // Finds the lens as well: the wrong one leaves the points not quite fitting whenever the camera turns.
 // Where every lens fits (a straight move without turning), stays at `usual`.
-export async function solveAnyLens(T, { fps = 24, usual = 28, tick = async () => {} } = {}) {
-  const tried = new Map(), test = async (L) => { if (!tried.has(L)) { await tick(); const r = solveCamera(T, { lens: L, fps, light: true }); tried.set(L, r.err); } return tried.get(L); };
-  for (const L of [18, 28, 42, 65, 100]) await test(L);
+// solve: how one solve is done, by default right here.
+export async function solveAnyLens(T, { fps = 24, usual = 28, tick = async () => {}, solve = async (o) => { await tick(); return solveCamera(T, o); } } = {}) {
+  const tried = new Map(), test = async (L) => { if (!tried.has(L)) { tried.set(L, null); tried.set(L, (await solve({ lens: L, fps, light: true })).err); } };
+  await Promise.all([18, 28, 42, 65, 100].map(test));
   const list = () => [...tried].sort((a, b) => a[0] - b[0]), low = () => list().reduce((a, b) => (b[1] < a[1] ? b : a));
-  for (let i = 0; i < 2; i++) { const l = list(), k = l.findIndex((x) => x[0] === low()[0]), at = l[k][0]; for (const o of [l[k - 1], l[k + 1]]) if (o) await test(Math.round(Math.sqrt(at * o[0]) * 10) / 10); }
-  const [best, e] = low(), pick = tried.get(usual) <= e * 1.2 + 0.02 ? usual : best; await tick(); return { ...solveCamera(T, { lens: pick, fps }), lens: pick, sure: pick !== usual || Math.min(tried.get(18), tried.get(65)) > e * 1.5 + 0.03, tried: list() };
+  for (let i = 0; i < 2; i++) { const l = list(), k = l.findIndex((x) => x[0] === low()[0]), at = l[k][0]; await Promise.all([l[k - 1], l[k + 1]].filter(Boolean).map((o) => test(Math.round(Math.sqrt(at * o[0]) * 10) / 10))); }
+  const [best, e] = low(), pick = tried.get(usual) <= e * 1.2 + 0.02 ? usual : best; await tick(); return { ...(await solve({ lens: pick, fps })), lens: pick, sure: pick !== usual || Math.min(tried.get(18), tried.get(65)) > e * 1.5 + 0.03, tried: list() };
 }
 // Every tracked point placed in space with the finished camera, also those the camera itself was not worked out from.
 // Each comes with the frames it was seen in and `off`: how far its distance may be wrong, as a share of it. Points that hardly shift however far the camera goes come as `beyond`: at least that far off, in the direction `ray`.

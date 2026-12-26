@@ -1,6 +1,7 @@
 import { build } from 'esbuild';
 import { readFileSync, existsSync, writeFileSync, mkdirSync } from 'node:fs';
-const r = await build({ entryPoints: ['src/main.js'], bundle: true, minify: !process.argv.includes('--dev'), format: 'iife', target: 'chrome110', write: false, legalComments: 'none' });
+const bg = await build({ entryPoints: ['src/camworker.js'], bundle: true, minify: true, format: 'iife', target: 'chrome110', write: false, legalComments: 'none' }); // runs in background threads
+const r = await build({ entryPoints: ['src/main.js'], bundle: true, minify: !process.argv.includes('--dev'), format: 'iife', target: 'chrome110', write: false, legalComments: 'none', define: { __CAMWORKER__: JSON.stringify(bg.outputFiles[0].text) } });
 const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 const css = readFileSync('src/style.css', 'utf8');
 const html = readFileSync('src/index.html', 'utf8').replace('/*ICON*/', () => readFileSync('desktop/icon-256.png').toString('base64')).replace('/*CSS*/', () => css).replace('/*JS*/', () => js);

@@ -33,7 +33,7 @@ export function icon(name, size = 14) {
   s.append(p); return s;
 }
 export function drag(e, move, end) {
-  e.preventDefault();
+  e.preventDefault(); const f = document.activeElement; if (f && !f.contains(e.target) && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)) f.blur(); // or the shortcuts would still go to that field
   const x0 = e.clientX, y0 = e.clientY; let moved = false;
   const mv = (ev) => { if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return; moved = true; move?.(ev, ev.clientX - x0, ev.clientY - y0); };
   const up = (ev) => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); end?.(ev, moved); };
@@ -109,12 +109,13 @@ export function toast(msg, bad) {
   setTimeout(() => t.remove(), bad ? 7000 : 3500);
 }
 // Always ask where to save. Resolves to a target, or null if the user cancels. Call it straight from a click or key press.
-const KINDS = { mp4: ['MP4 video', 'video/mp4', '.mp4'], png: ['PNG image', 'image/png', '.png'], json: ['Blockout project', 'application/json', '.json'], txt: ['Text', 'text/plain', '.txt'] };
+const KINDS = { mp4: ['MP4 video', 'video/mp4', '.mp4'], png: ['PNG image', 'image/png', '.png'], json: ['Blockout project', 'application/json', '.json'], txt: ['Text', 'text/plain', '.txt'], wav: ['WAV sound', 'audio/wav', '.wav'], zip: ['Blockout project with its files', 'application/zip', '.zip'] };
+export const pickFiles = (accept, multiple = false) => new Promise((ok) => { const i = h('input', { type: 'file', accept, multiple }); i.onchange = () => ok([...i.files]); i.oncancel = () => ok([]); i.click(); });
 export async function askSave(name, kind) {
   if (!window.showSaveFilePicker) return { name, write: async (b) => download(b, name), discard: async () => {} }; // browsers without a save dialog
-  const [description, mime, ext] = KINDS[kind];
+  const [description, mime, ext] = KINDS[kind] || [];
   try {
-    const handle = await showSaveFilePicker({ id: 'blockout-' + kind, suggestedName: name, types: [{ description, accept: { [mime]: [ext] } }] });
+    const handle = await showSaveFilePicker({ id: 'blockout-' + kind, suggestedName: name, ...(mime && { types: [{ description, accept: { [mime]: [ext] } }] }) });
     return {
       name: handle.name, handle,
       write: async (b) => { const w = await handle.createWritable(); await w.write(b); await w.close(); },
@@ -124,10 +125,14 @@ export async function askSave(name, kind) {
 }
 // Ask for one folder, for exports that make several files. Existing files are never overwritten.
 export async function askFolder() {
-  if (!window.showDirectoryPicker) return { name: 'your downloads', file: async (name) => ({ name, write: async (b) => download(b, name), discard: async () => {} }) };
+  if (!window.showDirectoryPicker) return { name: 'your downloads', async sub() { return this; }, file: async (name) => ({ name, write: async (b) => download(b, name), discard: async () => {} }) };
   let dir; try { dir = await showDirectoryPicker({ id: 'blockout-folder', mode: 'readwrite' }); } catch (e) { if (e.name === 'AbortError') return null; throw e; }
+  return folder(dir);
+}
+function folder(dir) {
   return {
     name: dir.name,
+    sub: async (want) => { let name = want; for (let i = 2; ; i++) { try { await dir.getDirectoryHandle(name); } catch (e) { if (e.name === 'NotFoundError') break; if (e.name !== 'TypeMismatchError') throw e; } name = `${want} (${i})`; } return folder(await dir.getDirectoryHandle(name, { create: true })); }, // a new folder inside this one
     file: async (want) => {
       const dot = want.lastIndexOf('.'), a = want.slice(0, dot), z = want.slice(dot); let name = want;
       for (let i = 2; ; i++) { try { await dir.getFileHandle(name); name = `${a} (${i})${z}`; } catch (e) { if (e.name === 'NotFoundError') break; if (e.name !== 'TypeMismatchError') throw e; name = `${a} (${i})${z}`; } }

@@ -17,7 +17,7 @@ export function jumpKey(l, id, dir) {
   if (k) setTime(k.t);
 }
 export function watch(l, id, up) {
-  const n = defsOf(arr(l)[0])[id].label, b = h('button', { class: 'ib watch', title: 'Stopwatch: turn keyframing on or off', 'aria-label': `Animate ${n}`, onclick: () => toggleWatch(l, id) }, icon('watch', 13));
+  const n = defsOf(arr(l)[0])[id].label, b = h('button', { class: 'ib watch', title: 'Animate: turn keyframes on or off', 'aria-label': `Animate ${n}`, onclick: () => toggleWatch(l, id) }, icon('watch', 13));
   const f = () => { const on = allKeyed(l, id); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }; f(); up.push(f);
   return b;
 }

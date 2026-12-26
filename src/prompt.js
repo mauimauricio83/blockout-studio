@@ -71,18 +71,19 @@ function subject(stage, l, t0, t1) {
   if (path <= 0.35) { const r = val(l, 'rotation', t1)[1] - val(l, 'rotation', t0)[1]; if (Math.abs(r) > 25) out.push(`turns ${Math.abs(r) > 300 ? 'all the way around' : r > 0 ? 'to their left'.replace('their', person ? 'their' : 'the') : 'to their right'.replace('their', person ? 'their' : 'the')}`); }
   return out.length ? `${l.name} ${join(out)}.` : person ? `${l.name} stays still.` : null;
 }
-export function describe(stage) {
+// only: { cam, a, b, shift } describes one camera's stretch by itself. shift is where it begins in its own video, in seconds.
+export function describe(stage, only = null) {
   const p = S.project, end = lastT(), segs = [], step = 1 / p.fps, was = S.t; let id = null;
-  for (let i = 0, n = Math.round(end * p.fps); i <= n; i++) { const c = activeCamera(p, i * step)?.id || null; if (c !== id || !segs.length) { segs.push([i * step, i * step]); id = c; } segs[segs.length - 1][1] = i * step; }
-  const o = (t) => outTime(p, t), said = new Set(), slow = [];
-  for (let i = 0, n = Math.round(end * p.fps); i <= n; i++) { const v = speedAt(p, i * step), kind = v < 75 ? 'slow' : v > 135 ? 'fast' : '', q = slow[slow.length - 1]; if (!kind) continue; if (q && q.kind === kind && i * step - q.b < step * 1.5) { q.b = i * step; q.v = kind === 'slow' ? Math.min(q.v, v) : Math.max(q.v, v); } else slow.push({ kind, a: i * step, b: i * step, v }); }
-  const pace = slow.filter((q) => o(q.b) - o(q.a) > 0.15).map((q) => `${q.a < step && q.b > end - step ? 'The whole shot plays' : `From ${secs(o(q.a))} to ${secs(o(q.b + step))} everything plays`} in ${q.kind === 'slow' ? `${q.v < 15 ? 'extreme ' : ''}slow motion` : 'fast motion'}, about ${Math.round(q.v / 5) * 5 || 5}% of normal speed.`).join(' ');
+  if (only) segs.push([only.a, only.b]); else for (let i = 0, n = Math.round(end * p.fps); i <= n; i++) { const c = activeCamera(p, i * step)?.id || null; if (c !== id || !segs.length) { segs.push([i * step, i * step]); id = c; } segs[segs.length - 1][1] = i * step; }
+  const o = only ? (t) => outTime(p, t) - outTime(p, only.a) + only.shift : (t) => outTime(p, t), said = new Set(), slow = [];
+  for (let i = 0, n = Math.round(end * p.fps); i <= n; i++) { if (only && (i * step < only.a - 1e-6 || i * step > only.b + 1e-6)) continue; const v = speedAt(p, i * step), kind = v < 75 ? 'slow' : v > 135 ? 'fast' : '', q = slow[slow.length - 1]; if (!kind) continue; if (q && q.kind === kind && i * step - q.b < step * 1.5) { q.b = i * step; q.v = kind === 'slow' ? Math.min(q.v, v) : Math.max(q.v, v); } else slow.push({ kind, a: i * step, b: i * step, v }); }
+  const pace = slow.filter((q) => o(q.b) - o(q.a) > 0.15).map((q) => `${q.a < (only?.a || 0) + step && q.b > (only?.b ?? end) - step ? 'The whole shot plays' : `From ${secs(o(q.a))} to ${secs(o(q.b + step))} everything plays`} in ${q.kind === 'slow' ? `${q.v < 15 ? 'extreme ' : ''}slow motion` : 'fast motion'}, about ${Math.round(q.v / 5) * 5 || 5}% of normal speed.`).join(' ');
   const text = segs.map(([a, b], i) => {
     const cam = cameraMove(stage, a, b); if (!cam) return null; const head = segs.length > 1 ? `Cut ${i + 1} (${secs(o(a))} to ${secs(o(b + step))}): ` : '';
     const acts = p.layers.filter((l) => ['person', 'shape', 'model'].includes(l.type) && (isLive(l, p, a) || isLive(l, p, b))).map((l) => subject(stage, l, Math.max(a, l.in), Math.min(b, l.out ?? b))).filter(Boolean);
     const talk = (p.lines || []).filter((x) => !said.has(x) && x.text && x.t >= a - 1e-6 && x.t < b + step - 1e-6).map((x) => { said.add(x); return `At ${secs(o(x.t))}, ${x.who || 'someone'} ${/voice-?over/i.test(x.who) ? 'says off screen' : 'says'}${x.how ? `, ${x.how}` : ''}: "${x.text.replace(/"/g, "'")}"`; });
     return `${head}${framing(stage, a)}. ${acts.join(' ')} ${talk.join(' ')} Camera: ${cam}`.replace(/\s+/g, ' ');
   }).filter(Boolean);
-  const env = p.layers.find((l) => l.type === 'env'), am = [val(env, 'ambient', 0), val(env, 'ambient', end)], light = am[1] < am[0] - 20 ? 'The lights dim during the shot.' : am[1] > am[0] + 20 ? 'The lights come up during the shot.' : '';
+  const env = p.layers.find((l) => l.type === 'env'), am = [val(env, 'ambient', only?.a || 0), val(env, 'ambient', only?.b ?? end)], light = am[1] < am[0] - 20 ? 'The lights dim during the shot.' : am[1] > am[0] + 20 ? 'The lights come up during the shot.' : '';
   stage.apply(was); return [...text, pace, light].filter(Boolean).join('\n\n') || 'Add a camera to describe this shot.';
 }

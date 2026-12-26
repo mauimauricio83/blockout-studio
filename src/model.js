@@ -4,7 +4,7 @@ import { ease, validFx } from './curves.js';
 export const uid = () => Math.random().toString(36).slice(2, 10);
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 export const EASES = [
-  ['linear', 'Linear'], ['ease', 'Easy ease'], ['easeIn', 'Ease in (arrive soft)'],
+  ['linear', 'Linear'], ['ease', 'Soft both ways'], ['easeIn', 'Ease in (arrive soft)'],
   ['easeOut', 'Ease out (leave soft)'], ['smooth', 'Smooth through'], ['hold', 'Hold'],
 ];
 
@@ -32,7 +32,7 @@ export const POSE = {
 export const DEFS = {
   camera: {
     position: TRANSFORM.position,
-    poi: vec('Point of interest', 'm', 0.02, 2, { group: 'Transform' }),
+    poi: vec('Aim point', 'm', 0.02, 2, { group: 'Transform' }),
     rotation: vec('Tilt / Pan / Roll', '°', 0.25, 1, { group: 'Transform' }),
     focal: num('Focal length', 'mm', 0.2, 8, 300, 1, { group: 'Lens' }),
     shake: num('Handheld shake', '%', 0.5, 0, 300, 0, { group: 'Lens' }),
@@ -98,14 +98,17 @@ export function makeLayer(kind, o = {}) {
   }
   if (kind === 'model') return base('model', o.name || '3D model', { ...xf(pos || [0, 0, 0]), ...look(c) }, { asset: o.asset || null, file: o.file || '', fit: 0, flat: true, label: '', labelMode: 'float', labelSize: 100, autoOrient: false, grid: false });
   if (kind === 'text') return base('text', o.name || 'Text', { ...xf(pos || [0, 1.5, 0]), ...look(o.color || '#222222') }, { text: o.text || 'TEXT', height: 0.5, billboard: false });
-  if (kind === 'null') return base('null', o.name || 'Null', xf(pos || [0, 0, 0]), {});
+  if (kind === 'null') return base('null', o.name || 'Helper', xf(pos || [0, 0, 0]), {});
   if (['sun', 'spot', 'point'].includes(kind)) return base('light', o.name || { sun: 'Sun', spot: 'Spot light', point: 'Point light' }[kind], { position: P(pos || (kind === 'sun' ? [4, 7, 5] : [2, 4, 3])), poi: P([0, 0, 0]), intensity: P(o.intensity ?? (kind === 'sun' ? 60 : 100)), color: P('#ffffff'), cone: P(30), feather: P(40) }, { kind, aim: 'poi', aimHeight: 1, shadow: kind !== 'point' });
   if (kind === 'env') return { ...base('env', 'Environment', { speed: P(100), ambient: P(55), ambientColor: P('#ffffff'), background: P('#e9eaec'), floor: P('#e6e7e9'), grid: P(60) }, { set: 'floor', gridSize: 1, gridColor: '#5b6068', width: 14, depth: 14, height: 4, edges: true }), id: 'env' };
   throw new Error('Unknown layer kind ' + kind);
 }
 
+// Frame shapes that video models offer. The short side is always 720.
+export const FRAMES = [['21:9', 1680, 720], ['2:1', 1440, 720], ['16:9', 1280, 720], ['3:2', 1080, 720], ['4:3', 960, 720], ['1:1', 720, 720], ['3:4', 720, 960], ['2:3', 720, 1080], ['9:16', 720, 1280]];
+export const frameName = (p) => FRAMES.find((f) => f[1] === p.width && f[2] === p.height)?.[0] || `${p.width}:${p.height}`;
 export function emptyProject() {
-  return { app: 'blockout-studio', version: 2, name: 'Untitled project', width: 1280, height: 720, fps: 24, target: 'none', shots: [{ id: uid(), name: 'Shot 1', data: null }], cur: 0, duration: 5, markers: [], lines: [], ref: null, layers: [makeLayer('camera', { name: 'Camera 1' }), makeLayer('sun'), makeLayer('env')] };
+  return { app: 'blockout-studio', version: 2, name: 'Untitled project', width: 1280, height: 720, fps: 24, target: 'none', shots: [{ id: uid(), name: 'Shot 1', data: null }], cur: 0, duration: 5, markers: [], lines: [], ref: null, refs: [], takes: [], frames: [], audio: [], heads: [], bin: [], layers: [makeLayer('camera', { name: 'Camera 1' }), makeLayer('sun'), makeLayer('env')] };
 }
 const K = (t, v, e = 'ease') => ({ id: uid(), t, v, e });
 export function demoProject() {
@@ -131,12 +134,21 @@ export function demoProject() {
 }
 
 const n = (v, a, b, f) => (v != null && Number.isFinite(+v) ? clamp(+v, a, b) : f);
+const text = (v, f = '') => String(v ?? f).slice(0, 300), list = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
+function clipRef(r) {
+  if (!r || typeof r.asset !== 'string' || !(r.dur > 0)) return null; const trim = n(r.trim, 0, r.dur * 0.999, 0);
+  return { asset: r.asset, name: String(r.name || 'Clip'), dur: +r.dur, in: n(r.in, 0, 7200, 0), out: r.out == null ? null : n(r.out, 0, 7200, null), trim, speed: n(r.speed, 0.1, 4, 1), loop: !!r.loop, sound: r.sound !== false, overlay: !!r.overlay, opacity: n(r.opacity, 5, 100, 50), ...(Array.isArray(r.cuts) && { cuts: r.cuts.filter((c) => c > 0 && c < r.dur).sort((a, b) => a - b) }) };
+}
+const spot = (x) => ({ cam: typeof x.cam === 'string' ? x.cam : null, k: Math.round(n(x.k, 0, 999, 0)) }); // which stretch of which camera
 function validateShot(d, old) {
-  const out = { duration: n(d.duration, 0.05, 7200, 5), markers: [], lines: [], ref: null };
+  const out = { duration: n(d.duration, 0.05, 7200, 5), markers: [], lines: [], ref: clipRef(d.ref) };
+  out.refs = list(d.refs).map(clipRef).filter(Boolean);
+  out.takes = list(d.takes).filter((x) => typeof x.asset === 'string' && x.dur > 0).map((x) => ({ id: x.id || uid(), asset: x.asset, name: text(x.name, 'Take'), dur: +x.dur, ...spot(x), trim: n(x.trim, 0, x.dur * 0.999, 0), speed: n(x.speed, 0.1, 4, 1), sound: x.sound !== false, overlay: x.overlay !== false, opacity: n(x.opacity, 5, 100, 60) }));
+  out.frames = list(d.frames).filter((x) => typeof x.asset === 'string').map((x) => ({ id: x.id || uid(), asset: x.asset, name: text(x.name, 'Frame'), slot: ['start', 'end'].includes(x.slot) ? x.slot : 'at', t: n(x.t, 0, 7200, 0), ...spot(x), overlay: x.overlay !== false, opacity: n(x.opacity, 5, 100, 50) }));
+  out.audio = list(d.audio).map((x, i) => ({ id: x.id || uid(), name: text(x.name, `Track ${i + 1}`), gain: n(x.gain, 0, 400, 100), pan: n(x.pan, -100, 100, 0), guide: !!x.guide, mute: !!x.mute, solo: !!x.solo, clips: list(x.clips).filter((c) => typeof c.asset === 'string' && c.dur > 0).map((c) => { const trim = n(c.trim, 0, c.dur - 0.01, 0); return { id: c.id || uid(), asset: c.asset, name: text(c.name, 'Sound'), dur: +c.dur, t: n(c.t, 0, 7200, 0), trim, len: n(c.len, 0.01, c.dur - trim, c.dur - trim), gain: n(c.gain, 0, 400, 100), pan: n(c.pan, -100, 100, 0), fi: n(c.fi, 0, 600, 0), fo: n(c.fo, 0, 600, 0), bass: n(c.bass, -24, 24, 0), treble: n(c.treble, -24, 24, 0), lowCut: n(c.lowCut, 0, 2000, 0), highCut: n(c.highCut, 0, 20000, 0), room: n(c.room, 0, 100, 0) }; }) }));
+  out.heads = list(d.heads).map((x) => ({ ...spot(x), head: n(x.head, 0, 600, 0), len: n(x.len, 0, 7200, 0) }));
   if (Array.isArray(d.lines)) out.lines = d.lines.filter((x) => Number.isFinite(x?.t) && typeof x.text === 'string').map((x) => { const t = Math.max(0, x.t); return { id: x.id || uid(), who: String(x.who || ''), text: x.text, how: String(x.how || ''), t, out: n(x.out, t + 0.04, 7200, t + 1) }; }).sort((a, b) => a.t - b.t);
   if (Array.isArray(d.markers)) out.markers = d.markers.filter((m) => Number.isFinite(m?.t)).map((m) => ({ id: m.id || uid(), t: Math.max(0, m.t), name: String(m.name || '') }));
-  const r = d.ref;
-  if (r && typeof r.asset === 'string' && r.dur > 0) { const trim = n(r.trim, 0, r.dur * 0.999, 0); out.ref = { asset: r.asset, name: String(r.name || 'Clip'), dur: +r.dur, in: n(r.in, 0, 7200, 0), out: r.out == null ? null : n(r.out, 0, 7200, null), trim, speed: n(r.speed, 0.1, 4, 1), loop: !!r.loop, sound: r.sound !== false, overlay: !!r.overlay, opacity: n(r.opacity, 5, 100, 50) }; }
   out.layers = (Array.isArray(d.layers) ? d.layers : []).filter((l) => l && DEFS[l.type]).map((l) => {
     const kind = l.type === 'shape' ? (SHAPES[l.opts?.shape] ? l.opts.shape : 'box') : l.type === 'light' ? (['sun', 'spot', 'point'].includes(l.opts?.kind) ? l.opts.kind : 'sun') : l.type;
     const base = makeLayer(kind); if (l.type === 'person' && old) base.opts.body = 'block'; // people saved before limbs existed keep their look
@@ -153,17 +165,29 @@ function validateShot(d, old) {
 }
 export function validateProject(d) {
   if (!d || d.app !== 'blockout-studio' || !Array.isArray(d.layers)) throw new Error('This is not a Blockout Studio project file.');
-  const old = !(d.version >= 2), tall = +d.width === 720;
-  const list = Array.isArray(d.shots) && d.shots.length ? d.shots : [{ name: 'Shot 1' }], cur = clamp(Math.round(+d.cur || 0), 0, list.length - 1);
-  return {
-    app: 'blockout-studio', version: 2, name: String(d.name || 'Untitled project'), width: tall ? 720 : 1280, height: tall ? 1280 : 720, fps: n(d.fps, 1, 60, 24), target: TARGETS[d.target] ? d.target : 'none',
-    shots: list.map((x, i) => ({ id: x?.id || uid(), name: String(x?.name || `Shot ${i + 1}`), data: i === cur ? null : validateShot(x?.data || {}, old) })), cur, ...validateShot(d, old),
+  const old = !(d.version >= 2), side = (v) => Number.isInteger(+v) && +v >= 240 && +v <= 1920 && +v % 2 === 0, sized = side(d.width) && side(d.height);
+  const all = Array.isArray(d.shots) && d.shots.length ? d.shots : [{ name: 'Shot 1' }], cur = clamp(Math.round(+d.cur || 0), 0, all.length - 1);
+  const out = {
+    app: 'blockout-studio', version: 2, name: String(d.name || 'Untitled project'), width: sized ? +d.width : 1280, height: sized ? +d.height : 720, fps: n(d.fps, 1, 60, 24), target: TARGETS[d.target] ? d.target : 'none',
+    bin: list(d.bin).filter((x) => typeof x.asset === 'string').map(binItem), shots: all.map((x, i) => ({ id: x?.id || uid(), name: String(x?.name || `Shot ${i + 1}`), data: i === cur ? null : validateShot(x?.data || {}, old) })), cur, ...validateShot(d, old),
   };
+  fillBin(out); return out;
 }
+
+// ---------- bin ----------
+// Every outside file the project uses or keeps at hand. asset: where it is stored on this computer. use: 'take' for finished renders, 'frame' for stills.
+// from: the shot, camera and stretch a take or frame belongs to, so that all versions for a cut can be found.
+const KINDS = ['video', 'image', 'audio', 'model'];
+function binItem(x) { return { id: x.id || uid(), asset: x.asset, name: text(x.name, 'File'), kind: KINDS.includes(x.kind) ? x.kind : 'video', use: ['take', 'frame', 'recording'].includes(x.use) ? x.use : '', dur: n(x.dur, 0, 1e6, 0), w: n(x.w, 0, 1e5, 0), h: n(x.h, 0, 1e5, 0), note: text(x.note), added: n(x.added, 0, 1e15, 0), from: x.from && typeof x.from === 'object' ? { shot: String(x.from.shot || ''), ...spot(x.from) } : null }; }
+export const binOf = (asset, p = S.project) => p.bin.find((x) => x.asset === asset) || null;
+export function addToBin(d, p = S.project) { const had = p.bin.find((x) => x.asset === d.asset); if (had) return Object.assign(had, d); const x = binItem({ added: Date.now(), ...d }); p.bin.push(x); return x; }
+// Everything a shot points at: [{ asset, name, kind, dur, use }]
+export function usedBy(d) { return [d.ref, ...(d.refs || [])].filter(Boolean).map((r) => ({ asset: r.asset, name: r.name, kind: 'video', dur: r.dur })).concat((d.takes || []).map((x) => ({ asset: x.asset, name: x.name, kind: 'video', dur: x.dur, use: 'take' })), (d.frames || []).map((x) => ({ asset: x.asset, name: x.name, kind: 'image', use: 'frame' })), (d.audio || []).flatMap((t) => t.clips.map((c) => ({ asset: c.asset, name: c.name, kind: 'audio', dur: c.dur }))), d.layers.filter((l) => l.type === 'model' && l.opts.asset).map((l) => ({ asset: l.opts.asset, name: l.opts.file || l.name, kind: 'model' }))); }
+function fillBin(p) { for (const d of [p, ...p.shots.map((x) => x.data).filter(Boolean)]) for (const u of usedBy(d)) if (!binOf(u.asset, p)) p.bin.push(binItem({ ...u })); } // projects from before the bin
 
 // ---------- shots ----------
 // The open shot lives at the top level of the project; the others wait in shots[i].data.
-const PARTS = ['duration', 'layers', 'markers', 'lines', 'ref'];
+const PARTS = ['duration', 'layers', 'markers', 'lines', 'ref', 'refs', 'takes', 'frames', 'audio', 'heads'];
 const shotData = (p) => Object.fromEntries(PARTS.map((k) => [k, p[k]]));
 export function openShot(i) {
   const p = S.project; if (i === p.cur || !p.shots[i]) return;
@@ -171,7 +195,7 @@ export function openShot(i) {
   S.t = 0; S.selKeys.clear(); S.sel = S.sel.filter(layerById);
 }
 export function eachShot(fn) { const p = S.project; fn(shotData(p), p.cur); p.shots.forEach((x, i) => { if (x.data) fn(x.data, i); }); }
-export function addShot(data, name) { const p = S.project; p.shots.splice(p.cur + 1, 0, { id: uid(), name, data }); openShot(p.cur + 1); }
+export function addShot(data, name) { const p = S.project; p.shots.splice(p.cur + 1, 0, { id: uid(), name, data: { markers: [], lines: [], ref: null, refs: [], takes: [], frames: [], audio: [], heads: [], ...data } }); openShot(p.cur + 1); }
 export const cloneShot = () => structuredClone(shotData(S.project));
 
 // ---------- reference clip timing ----------
@@ -217,6 +241,18 @@ export function cuts(p) {
   for (let i = 0; i + 1 < s.length; i++) { if (s[i + 1] - s[i] < 1e-4) continue; const cam = activeCamera(p, (s[i] + s[i + 1]) / 2), last = out[out.length - 1]; if (last && last.cam === cam) last.b = s[i + 1]; else out.push({ cam, a: s[i], b: s[i + 1] }); }
   return out;
 }
+// ---------- takes and frames ----------
+// The live stretches of the shot, numbered as in the Cuts row. k tells several stretches of one camera apart.
+export function stretches(p) { const seen = new Map(); let i = 0; return cuts(p).filter((s) => s.cam).map((s) => { const k = seen.get(s.cam.id) || 0; seen.set(s.cam.id, k + 1); return { ...s, k, n: ++i }; }); }
+export const stretchAt = (p, t) => stretches(p).find((s) => t >= s.a - 1e-6 && t < s.b - 1e-6) || null;
+export const sameSpot = (x, s) => (x.cam || null) === (s?.cam?.id ?? s?.cam ?? null) && (x.k || 0) === (s?.k || 0);
+// Where a take or frame sits now: it follows its cut. Null when its camera is gone. A take without a camera covers the whole shot.
+export function spanOf(p, x) { if (!x.cam) return { a: 0, b: p.duration, n: 0 }; return stretches(p).find((s) => s.cam.id === x.cam && s.k === x.k) || null; }
+export function frameTime(p, x) { if (x.slot === 'at') return x.t < p.duration ? x.t : null; const s = spanOf(p, x), f = p.fps; return s ? (x.slot === 'start' ? Math.ceil(s.a * f - 1e-3) : Math.max(Math.ceil(s.a * f - 1e-3), Math.ceil(s.b * f - 1e-3) - 1)) / f : null; }
+export function takeAt(p, t) { const s = stretchAt(p, t); return (s && p.takes.find((x) => x.cam && sameSpot(x, s))) || p.takes.find((x) => !x.cam) || null; }
+export function takeTime(p, x, t) { const s = spanOf(p, x); if (!s || t < s.a - 1e-6 || t >= s.b - 1e-6) return null; const at = x.trim + (outTime(p, t) - outTime(p, s.a)) * x.speed; return at < x.dur - 1e-3 ? at : null; } // a take is a finished video, so it runs in output time
+export const pinAt = (p, t) => p.frames.find((x) => { const f = frameTime(p, x); return f != null && Math.abs(f - t) < 0.5 / p.fps; }) || null;
+
 // Seconds needed to say a line at a normal pace, with short breaths after commas and full stops.
 export function sayTime(text) { const w = (text.match(/[\p{L}\p{N}]+(['’-][\p{L}\p{N}]+)*/gu) || []).length, stops = (text.trim().slice(0, -1).match(/[.!?…]+/g) || []).length, commas = (text.match(/[,;:]/g) || []).length; return w ? +(0.25 + w / 2.7 + stops * 0.35 + commas * 0.15).toFixed(2) : 0; }
 export function lineIssue(p, x) {
@@ -336,6 +372,7 @@ export function setSel(ids, keepKeys) {
 }
 // Kept between launches, one slot for each open project (see tabs.js).
 function keep(s) { try { localStorage.setItem(S.slot, s); } catch { emit('notkept'); } }
+export function amend() { const s = JSON.stringify(S.project); S.hist[S.histAt] = s; keep(s); } // stores something that is not worth an undo step
 export function commit() {
   if (S.hold) return; // part of a change to several layers: one undo step at the end
   const s = JSON.stringify(S.project);

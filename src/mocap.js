@@ -4,12 +4,16 @@ import * as THREE from 'three';
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
 import { S, uid, clamp, refAt, evalProp, DEFS, POSE, val } from './model.js';
 import { fromBase64 } from './assets.js';
+import { settings } from './settings.js';
 import { PointTracker } from './camtrack.js';
 import { Input, BlobSource, ALL_FORMATS, CanvasSink } from 'mediabunny';
 
 const R2D = 180 / Math.PI, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export const BONES = [[11, 12], [23, 24], [11, 23], [12, 24], [11, 13], [13, 15], [12, 14], [14, 16], [23, 25], [25, 27], [12, 24], [24, 26], [26, 28], [27, 31], [28, 32], [0, 11], [0, 12]];
 
+// Whether the graphics card does the tracking: several times faster, unless there is none and the browser only imitates one.
+let soft = null;
+export function gpuTracking(want = settings.tracking, isSoft) { if (want !== 'auto') return want === 'gpu'; if (isSoft !== undefined) soft = isSoft; if (soft === null) { const g = document.createElement('canvas').getContext('webgl2'), e = g?.getExtension('WEBGL_debug_renderer_info'); soft = !g || /swiftshader|llvmpipe|basic render|software/i.test(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''); g?.getExtension('WEBGL_lose_context')?.loseContext(); } return !soft; }
 // ---- tracker: about 60 MB, so it sits in its own file and loads on first use ----
 let kit;
 function loadKit() {
@@ -78,11 +82,11 @@ class Finder {
     for (const r of by) if (gap(r.at, p.at) < p.size * 3) { const m = (r.at[0] + p.at[0]) / 2; if (r.at[0] < p.at[0]) { a = Math.max(a, m); b = p.at[0] + p.size * 1.4; } else { b = Math.min(b, m); a = p.at[0] - p.size * 1.4; } }
     return best(this.look(this.window(p), [a, b]));
   }
-  // Keeps the other people up to date, closely while they are near the one being followed.
-  watch(rivals, p, f) {
+  // Keeps the people who are not being read up to date, closely while they are near one who is.
+  watch(rivals, subs, f) {
     for (const r of rivals) {
-      const near = gap(r.at, p.at) < 3 * Math.max(r.size, p.size); if (!near && f % 6) continue;
-      const step = r.gone ? [0, 0] : r.step, go = (q) => [q[0] + step[0] * 0.8, q[1] + step[1] * 0.8], now = { ...r, at: go(r.at), sh: go(r.sh), hp: go(r.hp) }, hit = this.follow(now, Math.min(r.gone, 12) + (near ? 0 : 6), null, [{ ...p, gone: 0 }, ...rivals.filter((o) => o !== r)]);
+      const near = subs.some((p) => gap(r.at, p.at) < 3 * Math.max(r.size, p.size)); if (!near && f % 6) continue;
+      const step = r.gone ? [0, 0] : r.step, go = (q) => [q[0] + step[0] * 0.8, q[1] + step[1] * 0.8], now = { ...r, at: go(r.at), sh: go(r.sh), hp: go(r.hp) }, hit = this.follow(now, Math.min(r.gone, 12) + (near ? 0 : 6), null, [...subs.map((p) => ({ ...p, gone: p.gone || 0 })), ...rivals.filter((o) => o !== r)]);
       if (hit) Object.assign(r, hit, { step: near && !r.gone ? [hit.at[0] - r.at[0], hit.at[1] - r.at[1]] : [0, 0], size: r.size * 0.6 + hit.size * 0.4, rgb: hit.rgb.map((x, e) => r.rgb[e] * 0.85 + x * 0.15), gone: 0 }); else r.gone += near ? 1 : 6;
     }
   }
@@ -95,49 +99,49 @@ async function reader(blob, times, w, h) {
   try { const tr = await input.getPrimaryVideoTrack(); if (!tr || !(await tr.canDecode())) throw 0; const it = new CanvasSink(tr, { width: w, height: h, fit: 'fill', poolSize: 2 }).canvasesAtTimestamps(times); return { next: async () => (await it.next()).value?.canvas || null, close: () => { it.return?.(); input.dispose?.(); } }; } catch { input.dispose?.(); return null; }
 }
 
-// Reads every timeline frame the clip covers. Returns one entry per frame: null, or { w: 33 points in metres, i: 33 points in the picture }.
-// person: false reads only the camera. camera: true also follows points in the background.
-export async function track(blob, { who = 'big', person = true, camera = false, from, to, onFrame, onSearch, choose, signal }) {
-  const k = await loadKit(), r = S.project.ref, fps = S.project.fps, frames = [], stopped = () => { if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError'); }; stopped();
-  const url = URL.createObjectURL(blob), v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.src = url; let lm, vm, ended;
+const openClip = async (blob) => { const url = URL.createObjectURL(blob), v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.src = url; await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error('The reference clip could not be read.')); }); return { v, close: () => { v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url); } }; };
+const canvasFor = (v) => { const c = document.createElement('canvas'), k = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight)); c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k); return c; };
+const seekTo = (v, t) => (Math.abs(v.currentTime - t) < 1e-4 ? Promise.resolve() : new Promise((ok, no) => { const w = setTimeout(() => no(new Error('The reference clip stopped responding.')), 8000); v.onseeked = () => { clearTimeout(w); ok(); }; v.currentTime = t; }));
+async function marker(o) { const k = await loadKit(), go = (delegate) => PoseLandmarker.createFromOptions(k.files, { baseOptions: { modelAssetPath: k.modelUrl, delegate }, ...(delegate === 'GPU' && { canvas: new OffscreenCanvas(1, 1) }), ...o }); return gpuTracking() ? go('GPU').catch(() => go('CPU')) : go('CPU'); }
+const STILL = { runningMode: 'IMAGE', numPoses: 2, minPoseDetectionConfidence: 0.4, minPosePresenceConfidence: 0.4 };
+
+// Looks at single moments of a clip. picture(t) is quick; people(t) finds everyone in it, from left to right.
+export async function spotter(blob) {
+  const film = await openClip(blob), { v } = film, c = canvasFor(v), g = c.getContext('2d', { willReadFrequently: true }); let lm = null, off = false, line = Promise.resolve();
+  const show = async (t) => { await seekTo(v, clamp(t + 0.001, 0, v.duration - 0.001)); g.drawImage(v, 0, 0, c.width, c.height); const o = document.createElement('canvas'); o.width = c.width; o.height = c.height; o.getContext('2d').drawImage(c, 0, 0); return o; }, next = (f) => (line = line.catch(() => {}).then(() => { if (off) throw new DOMException('Cancelled', 'AbortError'); return f(); }));
+  return { get lm() { return lm; }, aspect: v.videoWidth / v.videoHeight, picture: (t) => next(() => show(t)), people: (t) => next(async () => { lm ||= await marker(STILL); const pic = await show(t); await new Promise((ok) => setTimeout(ok)); return { pic, people: new Finder(lm, c, g).everyone() }; }), close: () => { off = true; line.catch(() => {}).then(() => { lm?.close(); film.close(); }); } };
+}
+
+// Reads every timeline frame from `from` to `to`, in one go for everything that is wanted, so that all of it fits together.
+// people: as found by a spotter at frame `start`. Those with `read` are followed closely; the others are only kept apart from them and out of the background.
+// Returns for each one that is read one entry per frame: null, or { w: 33 points in metres, i: 33 points in the picture }. camera: also follows points in the background.
+export async function track(blob, { people = [], start, camera = false, from, to, onFrame, signal, lm: shared }) {
+  start ??= from; const r = S.project.ref, fps = S.project.fps, stopped = () => { if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError'); }; stopped(); const film = await openClip(blob), { v } = film; let lm, vm, ended;
   try {
-    await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error('The reference clip could not be read.')); });
-    const make = (o) => PoseLandmarker.createFromOptions(k.files, { baseOptions: { modelAssetPath: k.modelUrl, delegate: 'CPU' }, ...o });
-    lm = await make({ runningMode: 'IMAGE', numPoses: 2, minPoseDetectionConfidence: 0.4, minPosePresenceConfidence: 0.4 });
-    const c = document.createElement('canvas'), k1 = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight)); c.width = Math.round(v.videoWidth * k1); c.height = Math.round(v.videoHeight * k1);
-    const g = c.getContext('2d', { willReadFrequently: true }), drift = new Drift(), find = new Finder(lm, c, g); let last = null, was = null, lost = 0, people = 0, wait = 0, others = [], rivals = [];
-    const points = camera ? new PointTracker(v.videoWidth / v.videoHeight) : null, pc = document.createElement('canvas'); let pg; if (points) { pc.width = points.w; pc.height = points.h; pg = pc.getContext('2d', { willReadFrequently: true }); pg.imageSmoothingQuality = 'high'; }
-    const background = (b) => { if (!points) return; if ((f0 % 12 === 0 && (people !== 1 || !b)) || !f0) others = find.look([(c.width - Math.max(c.width, c.height)) / 2, (c.height - Math.max(c.width, c.height)) / 2, Math.max(c.width, c.height)]).map(({ b: q }) => { const m = (q[2] - q[0]) * 0.15; return [q[0] - m, q[1], q[2] + m, q[3]]; }); pg.drawImage(c, 0, 0, points.w, points.h); points.add(pg.getImageData(0, 0, points.w, points.h).data, [...others, ...rivals.filter((r) => r.gone < 12).map((r) => r.b), ...(b ? [b] : [])].map((q) => [q[0], q[1] - (q[3] - q[1]) * 0.06, q[2], q[3]])); f0++; }; let f0 = 0, early = 0;
-    const when = (f) => refAt({ ...r, loop: false }, f / fps, S.project.duration), list = []; for (let f = from; f <= to; f++) { const t = when(f); if (t != null) list.push(Math.min(t + 0.001, v.duration - 0.001)); } let film = await reader(blob, list, c.width, c.height);
-    ended = () => film?.close(); for (let f = from; f <= to; f++) {
-      stopped(); const t = when(f);
-      if (t == null) { frames.push(null); if (f0) background(last?.b); else early++; continue; }
-      const want = Math.min(t + 0.001, v.duration - 0.001);
-      let pic = null; if (film) { try { pic = await film.next(); } catch { pic = null; } if (!pic) { film.close(); film = null; } }
-      if (!pic && Math.abs(v.currentTime - want) > 1e-4) await new Promise((ok, no) => { const w = setTimeout(() => no(new Error('The reference clip stopped responding.')), 8000); v.onseeked = () => { clearTimeout(w); ok(); }; v.currentTime = want; });
-      g.drawImage(pic || v, 0, 0, c.width, c.height); let hit = null;
-      if (!person) { background(null); onFrame?.(f - from + 1, to - from + 1, c, null, points); await new Promise((ok) => setTimeout(ok)); continue; }
-      if (!last) {
-        if (wait-- <= 0) {
-          onSearch?.(c); await new Promise((ok) => setTimeout(ok, 30)); const all = find.everyone(); wait = 5; people = Math.max(people, all.length);
-          if (all.length) hit = all.length > 1 && who === 'ask' && choose ? all[await choose(c, all)] : who === 'left' ? all[0] : who === 'right' ? all[all.length - 1] : [...all].sort((a, b) => b.size - a.size)[0];
-          if (hit) rivals = all.filter((o) => o !== hit).map((o) => ({ ...o, gone: 0, step: [0, 0] }));
-          stopped(); if (all.length === 1) { vm = await make({ runningMode: 'VIDEO', numPoses: 1 }); find.whole(vm, 1); } // on their own, the full-picture tracker is steadier
-        }
-      } else {
-        const step = was && !lost ? [last.at[0] - was.at[0], last.at[1] - was.at[1]] : [0, 0], go = (p) => [p[0] + step[0] * 0.8, p[1] + step[1] * 0.8];
-        const now = { ...last, at: go(last.at), sh: go(last.sh), hp: go(last.hp) }; find.watch(rivals, now, f - from);
-        hit = find.follow(now, lost, vm && find.whole(vm, Math.round(((f - from) * 1000) / fps) + 2), rivals);
-        if (!hit && lost > 5 && lost % 6 === 0) hit = find.everyone().map((o) => [gap(o.at, last.at) / last.size + gap(o.rgb, last.rgb) / 120, o]).filter((x) => x[0] < 2 && !rivals.some((r) => r.gone < 30 && gap(r.at, x[1].at) / r.size + gap(r.rgb, x[1].rgb) / 120 < x[0])).sort((a, b) => a[0] - b[0])[0]?.[1];
+    lm = shared || (await marker(STILL)); const c = canvasFor(v), g = c.getContext('2d', { willReadFrequently: true }), drift = new Drift(), find = new Finder(lm, c, g);
+    const subs = people.filter((p) => p.read).map((p) => ({ seed: p, last: null, was: null, lost: 0, frames: [] })), rivals = people.filter((p) => !p.read).map((p) => ({ ...p, gone: 0, step: [0, 0] })), alone = people.length === 1 && subs.length === 1;
+    if (alone) vm = await marker({ runningMode: 'VIDEO', numPoses: 1 }); // on their own, the full-picture tracker is steadier
+    const points = camera ? new PointTracker(v.videoWidth / v.videoHeight) : null, pc = document.createElement('canvas'); let pg, others = [], f0 = 0, early = 0; if (points) { pc.width = points.w; pc.height = points.h; pg = pc.getContext('2d', { willReadFrequently: true }); pg.imageSmoothingQuality = 'high'; }
+    const background = (seen) => { if (!points) return; const L = Math.max(c.width, c.height); if ((f0 % 12 === 0 && (people.length !== 1 || !seen.length)) || !f0) others = find.look([(c.width - L) / 2, (c.height - L) / 2, L]).map(({ b: q }) => { const m = (q[2] - q[0]) * 0.15; return [q[0] - m, q[1], q[2] + m, q[3]]; }); pg.drawImage(c, 0, 0, points.w, points.h); points.add(pg.getImageData(0, 0, points.w, points.h).data, [...others, ...(seen.length ? rivals.filter((x) => x.gone < 12).map((x) => x.b) : []), ...seen].map((q) => [q[0], q[1] - (q[3] - q[1]) * 0.06, q[2], q[3]])); f0++; };
+    const when = (f) => refAt({ ...r, loop: false }, f / fps, S.project.duration), list = []; for (let f = from; f <= to; f++) { const t = when(f); if (t != null) list.push(Math.min(t + 0.001, v.duration - 0.001)); } let reel = await reader(blob, list, c.width, c.height); ended = () => reel?.close();
+    for (let f = from; f <= to; f++) {
+      stopped(); const t = when(f), boxes = () => subs.filter((s) => s.last).map((s) => s.last.b); if (t == null) { subs.forEach((s) => s.frames.push(null)); if (f0) background(boxes()); else early++; continue; }
+      let pic = null; if (reel) { try { pic = await reel.next(); } catch { pic = null; } if (!pic) { reel.close(); reel = null; } } if (!pic) await seekTo(v, Math.min(t + 0.001, v.duration - 0.001)); g.drawImage(pic || v, 0, 0, c.width, c.height);
+      const hits = subs.map(() => null);
+      if (f === start) { subs.forEach((s, n) => { hits[n] = { ...s.seed }; }); if (vm) find.whole(vm, 1); } else if (f > start && subs.length) {
+        const nows = subs.map((s) => { const step = s.was && !s.lost ? [s.last.at[0] - s.was.at[0], s.last.at[1] - s.was.at[1]] : [0, 0], go = (p) => [p[0] + step[0] * 0.8, p[1] + step[1] * 0.8]; return { ...s.last, at: go(s.last.at), sh: go(s.last.sh), hp: go(s.last.hp), gone: s.lost }; }); find.watch(rivals, nows, f - start);
+        subs.forEach((s, n) => {
+          const apart = [...rivals, ...subs.map((o, m) => (hits[m] ? { ...nows[m], ...hits[m], size: nows[m].size, rgb: nows[m].rgb, gone: 0 } : nows[m])).filter((_, m) => m !== n)]; let hit = find.follow(nows[n], s.lost, vm && find.whole(vm, Math.round(((f - from) * 1000) / fps) + 2), apart);
+          if (!hit && s.lost > 5 && s.lost % 6 === 0) hit = find.everyone().map((o) => [gap(o.at, s.last.at) / s.last.size + gap(o.rgb, s.last.rgb) / 120, o]).filter((x) => x[0] < 2 && !apart.some((o) => o.gone < 30 && gap(o.at, x[1].at) / o.size + gap(o.rgb, x[1].rgb) / 120 < x[0])).sort((a, b) => a[0] - b[0])[0]?.[1];
+          const twin = hit ? hits.findIndex((o) => o && gap(o.at, hit.at) < 0.2 * hit.size) : -1; if (twin >= 0) { if (unlike(hit, nows[n]) < unlike(hits[twin], nows[twin])) hits[twin] = null; else hit = null; } hits[n] = hit; // two people never share one body
+        });
       }
-      if (hit) { if (last) { hit.rgb = hit.rgb.map((x, e) => last.rgb[e] * 0.85 + x * 0.15); hit.size = last.size * 0.6 + hit.size * 0.4; } was = lost ? null : last; last = hit; lost = 0; } else lost++;
-      const b = last?.b, more = b && people > 1 ? (b[2] - b[0]) * 1.3 : 0; if ((f - from) % 3 === 0) drift.add(c, b && [b[0] - more, b[1], b[2] + more, b[3]]);
-      background(b);
-      frames.push(hit ? { w: hit.w.map((p, n) => [p.x, p.y, p.z, hit.i[n].visibility]), i: hit.i.map((p) => [p.x, p.y, p.visibility]) } : null);
-      onFrame?.(f - from + 1, to - from + 1, c, hit?.i, points); await new Promise((ok) => setTimeout(ok));
+      subs.forEach((s, n) => { const hit = hits[n]; if (hit) { if (s.last) { hit.rgb = hit.rgb.map((x, e) => s.last.rgb[e] * 0.85 + x * 0.15); hit.size = s.last.size * 0.6 + hit.size * 0.4; } s.was = s.lost ? null : s.last; s.last = hit; s.lost = 0; } else if (s.last) s.lost++; s.frames.push(hit ? { w: hit.w.map((p, k) => [p.x, p.y, p.z, hit.i[k].visibility]), i: hit.i.map((p) => [p.x, p.y, p.visibility]) } : null); });
+      const b = subs.length === 1 && subs[0].last?.b, more = b && people.length > 1 ? (b[2] - b[0]) * 1.3 : 0; if ((f - from) % 3 === 0 && subs.length < 2) drift.add(c, b && [b[0] - more, b[1], b[2] + more, b[3]]);
+      background(boxes()); onFrame?.(f - from + 1, to - from + 1, c, hits.filter(Boolean).map((x) => x.i), points); await new Promise((ok) => setTimeout(ok));
     }
-    return { frames, points, early, aspect: v.videoWidth / v.videoHeight, moving: drift.moving, many: people > 1 };
-  } finally { ended?.(); lm?.close(); vm?.close(); v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url); }
+    const aspect = v.videoWidth / v.videoHeight; return { tracks: subs.map((s) => ({ frames: s.frames, aspect })), points, early, aspect, moving: drift.moving };
+  } finally { ended?.(); if (!shared) lm?.close(); vm?.close(); film.close(); }
 }
 
 // ---- maths ----

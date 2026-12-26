@@ -16,36 +16,38 @@
   <button id="redo" class="ib" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"></button>
   <i class="sep"></i>
   <button id="tsel" class="tool" aria-pressed="true" title="Select tool (V)">Select</button>
-  <button id="tcam" class="tool" aria-pressed="false" title="Camera tool (C): move the live camera from the program monitor">Camera tool</button>
+  <button id="tcam" class="tool" aria-pressed="false" title="Camera tool (C): move the live camera from the shot view">Camera tool</button>
   <i class="sep"></i>
   <span class="lab">Add</span>
-  <button data-add="person">Person</button><button data-add="box">Box</button><button id="mshape" title="Furniture, vehicles, buildings, props and animals at real sizes">Shapes…</button><button data-add="text">Text</button><button data-add="camera">Camera</button><button id="mlight">Light ▾</button><button data-add="null" title="Invisible helper to parent or aim things at">Null</button><button id="mglb" title="Import a 3D model (.glb)">3D model…</button>
+  <button data-add="person">Person</button><button data-add="box">Box</button><button id="mshape" title="Furniture, vehicles, buildings, props and animals at real sizes">Shapes…</button><button data-add="text">Text</button><button data-add="camera">Camera</button><button id="mlight">Light ▾</button><button data-add="null" title="Invisible handle to attach or aim things at">Helper</button><button id="mglb" title="Import a 3D model (.glb)">3D model…</button>
   <span class="grow"></span>
-  <button id="tref" aria-pressed="false" title="Show a video clip that plays with the timeline">Reference</button>
+  <button id="tref" aria-pressed="false" title="Show the reference clip, takes and pinned frames beside the shot">Reference</button>
   <button id="auto" aria-pressed="false" title="Record every change as a keyframe at the playhead">Auto-key</button>
   <button id="spec" title="Shot settings"></button>
+  <button id="settings" title="Speed, new projects, microphone and storage">Settings</button>
   <button id="help" title="Controls and shortcuts (?)">Help</button>
   <button id="prompt" title="Describe this shot in words, from its keyframes">Prompt</button>
   <button id="export" class="pri" title="Export (Ctrl+M)">Export</button>
   <input id="rfile" type="file" accept="video/*,.mp4,.mov,.webm,.mkv,.m4v" hidden>
   <input id="vfile" type="file" accept="video/*,.mp4,.mov,.webm,.mkv,.m4v" hidden>
   <input id="gfile" type="file" accept=".glb" hidden>
-  <input id="file" type="file" accept=".json" multiple hidden>
+  <input id="bfile" type="file" multiple hidden>
+  <input id="file" type="file" accept=".json,.zip" multiple hidden>
 </header>
 <div id="tabs" role="tablist" aria-label="Open projects"></div>
 <main>
-  <div id="lcol"><section class="pan" id="pfx"><h2>Effect controls</h2><div id="fx"></div></section>
+  <div id="lcol"><section class="pan" id="pfx"><h2 class="ltabs" role="tablist"><button id="lfx" role="tab" aria-selected="true">Properties</button><button id="lbin" role="tab" aria-selected="false">Bin</button></h2><div id="fx"></div><div id="bin" hidden></div></section>
     <div class="split h" data-k="rh" id="rsplit" hidden></div>
-    <section class="pan" id="pref" hidden><h2>Reference clip<span class="grow"></span><button id="refx" class="ib" aria-label="Hide the reference panel" title="Hide panel">✕</button></h2><div id="ref"></div></section></div>
+    <section class="pan" id="pref" hidden><h2>Reference<span class="grow"></span><button id="refx" class="ib" aria-label="Hide the reference panel" title="Hide panel">✕</button></h2><div id="ref"></div></section></div>
   <div class="split v" data-k="fw"></div>
-  <section class="pan" id="pprog"><h2>Program monitor <span id="phint"></span><span class="grow"></span><span id="passes"></span></h2><div id="prog"></div>
+  <section class="pan" id="pprog"><h2>Shot view <span id="phint"></span><span class="grow"></span><span id="passes"></span></h2><div id="prog"></div>
     <div id="trans"><button id="tc" title="Go to frame"></button><span id="fr"></span><span class="mid"><button id="first" class="ib" aria-label="First frame"></button><button id="back" class="ib" aria-label="Previous frame"></button><button id="play" class="ib big" aria-label="Play"></button><button id="fwd" class="ib" aria-label="Next frame"></button><button id="last" class="ib" aria-label="Last frame"></button></span><span class="end"><button id="loop" class="ib" aria-pressed="true" title="Loop playback" aria-label="Loop playback"></button><button id="guides" class="ib" aria-pressed="false" title="Thirds and safe area (not exported)" aria-label="Thirds and safe area"></button><button id="still" class="ib" title="Save stills" aria-label="Save stills"></button></span></div>
   </section>
   <div class="split v" data-k="vw"></div>
   <section class="pan" id="views"><div class="vp"><h2 id="vh0">3D view</h2><div id="v0"></div></div><div class="vp"><h2 id="vh1">3D view</h2><div id="v1"></div></div></section>
 </main>
 <div class="split h" data-k="th"></div>
-<section class="pan" id="ptl"><div id="shots" role="tablist" aria-label="Shots"></div><h2>Timeline <span id="eases"></span><button id="kassist" class="eb" aria-pressed="false" title="Bounce, elastic, back and more, plus timing tools">Assistant…</button><span class="grow"></span><button id="cuthere" class="eb" title="Add a camera that takes over at the playhead">Cut here</button><button id="addline" class="eb" title="Add a line of dialogue at the playhead">Add line</button><button id="mark" class="eb" title="Add a marker at the playhead (M). Works while playing.">Add marker</button><button id="zout" class="eb" aria-label="Zoom timeline out">−</button><button id="zfit" class="eb">Fit</button><button id="zin" class="eb" aria-label="Zoom timeline in">+</button></h2><div id="tl"></div></section>
+<section class="pan" id="ptl"><div id="shots" role="tablist" aria-label="Shots"></div><h2><span id="space" class="seg"><button id="wscene" aria-pressed="true">Scene</button><button id="wsound" aria-pressed="false" title="The picture as one strip, with tracks for voice, music and effects">Sound</button></span><span id="eases"></span><button id="kassist" class="eb" aria-pressed="false" title="Bounce, elastic, back and more, plus timing tools">Curves and timing…</button><button id="srec" class="eb rec" title="Record your voice while the shot plays">● Record</button><button id="simp" class="eb" title="Put sounds, or the sound of clips, on a track at the playhead">Import sound…</button><button id="strk" class="eb">Add track</button><button id="sspl" class="eb" title="Split the selected sound at the playhead (Ctrl+Shift+D)">Split</button><span class="grow"></span><button id="cuthere" class="eb" title="Add a camera that takes over at the playhead">Cut here</button><button id="addline" class="eb" title="Add a line of dialogue at the playhead">Add line</button><button id="mark" class="eb" title="Add a marker at the playhead (M). Works while playing.">Add marker</button><button id="zout" class="eb" aria-label="Zoom timeline out">−</button><button id="zfit" class="eb">Fit</button><button id="zin" class="eb" aria-label="Zoom timeline in">+</button></h2><div id="tl"></div><div id="snd" hidden></div></section>
 <script>/*JS*/</script>
 </body>
 </html>
