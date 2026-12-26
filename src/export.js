@@ -24,11 +24,23 @@ export function cameraClips(p, { head = 0, tail = 0, min = 0, step = 0, fill = '
 
 // Which piece of the sound belongs to which piece of the video.
 export function soundPlan({ from = 0, to = frameCount(S.project), frames = null } = {}) { const p = S.project, cur = p.cur, own = p.audio; const at = p.shots.map((x) => x.data?.audio || []); return planOf(frames || Array.from({ length: to - from }, (_, i) => ({ f: from + i })), p.fps, (x) => (x.shot && x.shot.i !== cur ? at[x.shot.i] : own)); }
-async function encoder(o) { const want = settings.encoder === 'auto' ? ['prefer-hardware', 'no-preference'] : [settings.encoder, 'no-preference']; for (const hardwareAcceleration of want) if (await canEncodeVideo('avc', { ...o, hardwareAcceleration })) return hardwareAcceleration; return null; }
+// A driver can say yes and still fail to start, so each choice first has to encode two real frames of this size. What worked is remembered.
+const worked = new Map();
+async function tryEncoder({ width, height, bitrate, fps }, hardwareAcceleration) {
+  const cv = document.createElement('canvas'); cv.width = width; cv.height = height; cv.getContext('2d', { alpha: false }).fillRect(0, 0, width, height);
+  const out = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() }), src = new CanvasSource(cv, { codec: 'avc', bitrate, keyFrameInterval: 1, hardwareAcceleration }); out.addVideoTrack(src, { frameRate: fps });
+  let timer; const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error('The video encoder did not answer.')), 10000); });
+  try { await Promise.race([(async () => { await out.start(); for (let i = 0; i < 2; i++) await src.add(i / fps, 1 / fps); await out.finalize(); })(), late]); return true; } catch (e) { console.warn(`Video encoding with ${hardwareAcceleration} does not work here: ${e.message}`); out.cancel().catch(() => {}); return false; } finally { clearTimeout(timer); }
+}
+async function encoder(o) {
+  const first = settings.encoder === 'auto' ? 'prefer-hardware' : settings.encoder, key = [first, o.width, o.height, o.bitrate, o.fps].join(); if (worked.has(key)) return worked.get(key);
+  for (const hardwareAcceleration of new Set([first, 'no-preference', 'prefer-software'])) if ((await canEncodeVideo('avc', { width: o.width, height: o.height, bitrate: o.bitrate, hardwareAcceleration })) && (await tryEncoder(o, hardwareAcceleration))) { worked.set(key, hardwareAcceleration); return hardwareAcceleration; }
+  return null;
+}
 // frames: [{ f, cam, shot }] for anything other than a plain stretch of the open shot. open(shot) is called when the next shot begins.
 export async function exportMp4(stage, { from = 0, to = frameCount(S.project), frames = null, open = null, bitrate = RATES.standard, handle = null, pass = 'full', depth = null, sound = true, onProgress, signal }) {
   const p = S.project, { width, height, fps } = p;
-  const mix = sound ? mixer(soundPlan({ from, to, frames })) : { total: 0 }, hw = 'VideoEncoder' in window && (await encoder({ width, height, bitrate })); if (!hw) throw new Error('This browser cannot encode H.264 video. Open the app in a current version of Chrome or Edge.');
+  const mix = sound ? mixer(soundPlan({ from, to, frames })) : { total: 0 }, hw = 'VideoEncoder' in window && (await encoder({ width, height, bitrate, fps })); if (!hw) throw new Error('H.264 video could not be encoded here. Update the graphics driver, or open the app in a current version of Chrome or Edge.');
   await modelsReady(p.layers.filter((l) => l.type === 'model' && l.opts.asset).map((l) => l.opts.asset));
   stage.sync();
   const total = frames ? frames.length : to - from; if (pass === 'depth' && frames && !frames[0].shot) { stage.only = frames[0].cam || null; const fs = frames.map((x) => x.f), r = stage.autoDepth(sceneTime(p, Math.min(...fs) / fps), sceneTime(p, Math.max(...fs) / fps)); stage.setDepthRange(r.near, r.far); } else if (pass === 'depth' && !frames) { const r = depth || stage.autoDepth(sceneTime(p, from / fps), sceneTime(p, (to - 1) / fps)); stage.setDepthRange(r.near, r.far); }
