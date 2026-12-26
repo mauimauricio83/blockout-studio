@@ -7,7 +7,7 @@ import { h, icon, menu, dialog, toast, askSave, askFolder, safeName, select, dra
 import { exportMp4, frameCount, RATES } from './export.js';
 import { Reference } from './ref.js';
 import { describe } from './prompt.js';
-import { mocapDialog } from './mocapui.js';
+import { mocapDialog, sceneryDialog } from './mocapui.js';
 import * as mocap from './mocap.js';
 import { putAsset, getAsset, tidyAssets, toBase64, fromBase64 } from './assets.js';
 import { parseModel, keepModel, forgetModel, modelsReady } from './models3d.js';
@@ -82,6 +82,7 @@ function duplicate(list = selected()) {
 }
 function remove() {
   const gone = new Set(selected().filter((l) => l.type !== 'env' && !l.locked).map((l) => l.id)); if (!gone.size) return;
+  for (const l of S.project.layers) if (l.opts.scenery && !l.locked && gone.has(l.parent) && layerById(l.parent)?.opts.scenery) gone.add(l.id); // captured scenery goes as a whole
   for (const l of S.project.layers) {
     if (gone.has(l.parent)) l.parent = null;
     if (gone.has(l.opts.aim)) { const g = stage.nodes.get(l.id)?.target; if (g && l.props.poi) { l.props.poi.keys = []; l.props.poi.v = g.toArray(); } l.opts.aim = 'poi'; }
@@ -171,7 +172,7 @@ async function useModel(f) {
     if (odd) toast(`${f.name} was ${big > 60 ? 'very large' : 'very small'}, so it was scaled to 2 m. Change Longest side to adjust it.`); else if (m.tris > 400000) toast(`${f.name} is very detailed (${Math.round(m.tris / 1000)}k triangles), so playback may be slow.`);
   } catch (e) { toast(e.message, true); }
 }
-on('mocap', (l) => mocapDialog(stage, l));
+on('mocap', (l) => mocapDialog(stage, l)); on('scenery', () => sceneryDialog(stage));
 on('swapmodel', (l) => { swapping = l.id; $('gfile').click(); });
 function addMarker() { const p = S.project; if (p.markers.some((m) => Math.abs(m.t - S.t) < 0.5 / p.fps)) return; p.markers.push({ id: uid(), t: S.t, name: String(p.markers.length + 1) }); p.markers.sort((a, b) => a.t - b.t); edited(); }
 
@@ -331,4 +332,4 @@ loadProject(start || demoProject());
 if (!start) S.sel = [S.project.layers[0].id];
 flush(); views.forEach((v) => v.fit()); requestAnimationFrame(loop);
 { const keep = modelIds(); eachShot((d) => d.ref && keep.add(d.ref.asset)); tidyAssets(keep); }
-window.blockout = { mocap, mocapDialog, ref, describe, useClip, useModel, newShot, goShot, eachShot, runExport, frameBlob, setPass, setLength, open, targetIssues, fitTarget, refAt, copyToShots, flush, S, stage, exportMp4, frameCount, views, program, tl, setTime, setVal, addKey, val, edited, loadProject, demoProject, emptyProject, validateProject, add };
+window.blockout = { mocap, mocapDialog, sceneryDialog, ref, describe, useClip, useModel, newShot, goShot, eachShot, runExport, frameBlob, setPass, setLength, open, targetIssues, fitTarget, refAt, copyToShots, flush, S, stage, exportMp4, frameCount, views, program, tl, setTime, setVal, addKey, val, edited, loadProject, demoProject, emptyProject, validateProject, add };

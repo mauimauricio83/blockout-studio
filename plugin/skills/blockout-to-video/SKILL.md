@@ -42,6 +42,8 @@ In the prompt, say that the blocks are stand-ins without arms or legs, used only
 
 `use_clip` with `match_length`, then `capture_motion` for each person, or `camera_only`. It needs one shot without cuts, fixed detail in the background, and mostly full bodies. Leave `limbs` off for smooth results; turn it on when gestures matter. It takes minutes, so tell the user, and keep calling `job_status`. The result is an estimate: preview it against the clip.
 
+When the place matters too, call `capture_scenery` after the people. It turns the background into rough walls, blocks and a backdrop in the same space. It only works when the camera of the clip travels, and it misses plain walls, glass and water, so preview it, remove what is wrong and add what is missing with `edit_scene`. The pieces are named Wall 1, Block 1 and so on: say in the prompt what they stand for.
+
 Only capture clips the user has given you.
 
 ## 3. Export

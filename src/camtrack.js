@@ -201,3 +201,17 @@ export async function solveAnyLens(T, { fps = 24, usual = 28, tick = async () =>
   for (let i = 0; i < 2; i++) { const l = list(), k = l.findIndex((x) => x[0] === low()[0]), at = l[k][0]; for (const o of [l[k - 1], l[k + 1]]) if (o) await test(Math.round(Math.sqrt(at * o[0]) * 10) / 10); }
   const [best, e] = low(), pick = tried.get(usual) <= e * 1.2 + 0.02 ? usual : best; await tick(); return { ...solveCamera(T, { lens: pick, fps }), lens: pick, sure: pick !== usual || Math.min(tried.get(18), tried.get(65)) > e * 1.5 + 0.03, tried: list() };
 }
+// Every tracked point placed in space with the finished camera, also those the camera itself was not worked out from.
+// Each comes with the frames it was seen in and `off`: how far its distance may be wrong, as a share of it. Points that hardly shift however far the camera goes come as `beyond`: at least that far off, in the direction `ray`.
+export function placePoints(T, { frames, lens }) {
+  const F = (lens / 36) * Math.max(T.w, T.h), cx = T.w / 2 - 0.5, cy = T.h / 2 - 0.5, out = [];
+  for (const { f, p } of T.tracks) {
+    const n = Math.min(p.length, frames.length - f); if (n < 5) continue; const m = Math.min(12, n), o = [], cams = []; let A = [0, 0, 0, 0, 0, 0], b = [0, 0, 0]; const rays = [];
+    for (let i = 0; i < m; i++) { const j = Math.round((i * (n - 1)) / (m - 1)), { R, C } = frames[f + j], u = p[j][0] - cx, v = p[j][1] - cy, l = Math.hypot(u, v, F), d = back(R, [u / l, v / l, F / l]); cams.push({ R, t: app(R, C).map((x) => -x) }); o.push([i, u, v]); rays.push([d, C]); const M = [1 - d[0] * d[0], -d[0] * d[1], -d[0] * d[2], 1 - d[1] * d[1], -d[1] * d[2], 1 - d[2] * d[2]]; M.forEach((x, k) => { A[k] += x; }); b[0] += M[0] * C[0] + M[1] * C[1] + M[2] * C[2]; b[1] += M[1] * C[0] + M[3] * C[1] + M[4] * C[2]; b[2] += M[2] * C[0] + M[4] * C[1] + M[5] * C[2]; }
+    const S = [A[0], A[1], A[2], A[1], A[3], A[4], A[2], A[4], A[5]]; if (!chol(S, b, 3)) continue; const one = { X: b, o }; if (rays.some(([d, C]) => { const v = sub3(b, C); return v[0] * d[0] + v[1] * d[1] + v[2] * d[2] <= 0; })) continue; adjust(cams, [one], F, { fixed: cams.length, rounds: 8 });
+    if (med(o.map((q) => miss(cams[q[0]], one.X, q[1], q[2], F))) > 1.2) continue; let wide = 0; for (const [, C] of rays) { const u = sub3(one.X, rays[0][1]), v = sub3(one.X, C); wide = Math.max(wide, Math.acos(clamp((u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / (Math.hypot(...u) * Math.hypot(...v)), -1, 1))); }
+    const shift = Math.max(...rays.map(([, C]) => Math.hypot(...sub3(C, rays[0][1])))), last = { a: f, b: f + n - 1, ray: rays[m >> 1][0] };
+    out.push(wide < 0.012 ? { ...last, beyond: shift / (wide + 0.7 / F) } : { ...last, X: one.X, off: 0.7 / F / wide });
+  }
+  return out;
+}

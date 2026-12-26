@@ -2,6 +2,15 @@
 
 A 3D motion blockout maker for directing video models such as Seedance and Wan. Build a simple grey scene, keyframe the camera, people, objects, lens and lights, then export a 720p MP4 to use as a motion reference.
 
+![Blockout Studio with a rooftop chase open: the camera view in the middle, camera and lens settings on the left, top and side views on the right, and the keyframes on the timeline below](screenshots/editor.png)
+
+*A camera move being edited: every zip of the camera is a pair of keyframes on the timeline, and its path shows in the top and side views.*
+
+| Motion and camera capture | Scenery capture |
+| --- | --- |
+| [![The capture window follows a runner, with a blue skeleton over the body and yellow points on the background](screenshots/capture.png)](screenshots/capture.png) | [![A captured bridge: two blocky runners, one blue and one orange, beside a railing, with the original clip in the reference panel](screenshots/scenery.png)](screenshots/scenery.png) |
+| Reading a runner and the camera move from a reference clip. Blue is the body, yellow the fixed points in the background. | The same kind of clip turned into a blockout: people, camera and railing, all read from the video in the panel on the left. |
+
 ## Samples
 
 The previews have no sound.
@@ -94,6 +103,7 @@ It needs [Node.js](https://nodejs.org) 22 or later, and Blockout Studio opened o
 - Reference clip panel that follows the timeline, with markers and a see-through overlay (never exported)
 - Motion capture from the reference clip: reads one person at a time (click the one you want if there are several) and writes editable keyframes for the path across the floor, the direction they face, the lean of the body and the head. Arms and legs use the built-in walk by default; tick "Track arms and legs too" to read them from the clip, which can be jittery. Running is recognised from the bend of the knees and arms, also in slow motion. Several people from one clip share the same space. Works best with the full body in view. Jumps, fingers and faces are not captured, and the path is an estimate
 - Camera tracking from the reference clip: follows fixed points in the background, works out the lens, and copies the camera's pan, tilt and travel to the shot camera, smoothed or with its handheld shake. Use it with a person or on its own. It needs some fixed detail in the background, a single shot without cuts, and a lens that does not zoom. Its size in metres is an estimate
+- Scenery from the reference clip, with its own button: turns the background into rough grey walls, blocks and a distant backdrop, in the same space as the people and the camera. The camera of the clip has to travel, because one that stands still or only turns does not show how far away things are. Plain walls, glass, water and moving things are often missed. The pieces are ordinary boxes that you can move, resize or delete
 - Several shots per project, continued from the last frame or duplicated
 - Exports: blockout, clean (no labels or grid) and depth video, first and last frame, and a text prompt
 - Presets and warnings for Seedance 2.0, Wan VACE and Wan 5B. Their limits come from third-party sources, so check them against the service you use

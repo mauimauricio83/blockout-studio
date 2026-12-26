@@ -64,7 +64,7 @@ export function build(a, POSES, fresh) {
     const later = [];
     for (const d of a.layers || []) {
       let l = find(d.name);
-      if (d.remove) { if (!l) bad(`No layer called ${d.name}.`); if (l.type === 'env') bad('The surroundings cannot be removed.'); p.layers = p.layers.filter((x) => x !== l); for (const x of p.layers) { if (x.parent === l.id) x.parent = null; if (x.opts.aim === l.id) x.opts.aim = 'poi'; } S.sel = []; continue; }
+      if (d.remove) { if (!l) bad(`No layer called ${d.name}.`); if (l.type === 'env') bad('The surroundings cannot be removed.'); const gone = (x) => x === l || (l.type === 'null' && l.opts.scenery && x.parent === l.id && x.opts.scenery); p.layers = p.layers.filter((x) => !gone(x)); for (const x of p.layers) { if (x.parent === l.id) x.parent = null; if (x.opts.aim === l.id) x.opts.aim = 'poi'; } S.sel = []; continue; }
       if (!l) {
         if (!d.kind) bad(`No layer called ${d.name}. Give a kind to make it. There are: ${p.layers.map((x) => x.name).join(', ')}.`);
         const had = new Set(p.layers.map((x) => x.id)); B.add(d.kind); l = p.layers.find((x) => !had.has(x.id)); if (!l) bad(`Could not add ${d.name}.`); l.name = d.name;
@@ -132,6 +132,11 @@ export async function capture(a) {
     const box = [...d.querySelectorAll('label')].find((x) => x.textContent.startsWith('Track arms'))?.querySelector('input'); if (box && box.checked !== !!a.limbs) box.click();
   } catch (e) { d.close(); throw e; }
   [...d.querySelectorAll('button')].find((b) => b.textContent === 'Capture').click();
+}
+export async function scenery(a) {
+  const B = blockout; if (!B.sceneryDialog) throw new Error('This version of Blockout Studio cannot capture scenery. Get version 1.5 or later.'); if (!B.S.project.ref) throw new Error('Load a reference clip with use_clip first.'); if (document.querySelector('dialog')) throw new Error('A window is open in Blockout Studio. Close it first.');
+  document.querySelector('.toast')?.remove(); B.sceneryDialog(B.stage); const d = document.querySelector('dialog'), pick = (n, v) => { const s = [...d.querySelectorAll('select')].find((x) => x.getAttribute('aria-label') === n); s.value = v; s.dispatchEvent(new Event('change')); };
+  pick('Amount', { few: 'few', many: 'many' }[a.amount] || 'normal'); pick('Camera', a.keep_camera ? 'off' : a.shaky_camera ? 'exact' : 'smooth'); [...d.querySelectorAll('button')].find((b) => b.textContent === 'Capture').click();
 }
 export function captureProgress() { const d = document.querySelector('dialog'); return d ? d.querySelector('p.hint')?.textContent || '' : null; }
 export function cancel() { [...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Cancel')?.click(); }

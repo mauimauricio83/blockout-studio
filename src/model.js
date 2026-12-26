@@ -236,9 +236,10 @@ export const layerOut = (l, p) => l.out ?? p.duration;
 export function isLive(l, p, t) {
   if (l.type === 'env') return true;
   if (!l.visible || t < l.in - 1e-6) return false;
+  if (l.opts.scenery && l.parent && p.layers.some((x) => x.id === l.parent && x.opts.scenery && !x.visible)) return false; // captured scenery is hidden as a whole
   if (l.out != null && t >= l.out - 1e-6) return false;
   const soloed = p.layers.some((x) => x.solo);
-  return !soloed || l.solo || l.type === 'camera' || l.type === 'light';
+  return !soloed || l.solo || (l.opts.scenery && p.layers.some((x) => x.id === l.parent && x.solo)) || l.type === 'camera' || l.type === 'light';
 }
 export const activeCamera = (p, t) => p.layers.find((l) => l.type === 'camera' && isLive(l, p, t)) || null;
 

@@ -263,12 +263,12 @@ export function solve(tr, { fps, lens = 28, height = 1.75, aspect = tr.aspect, r
 
 const all0 = (n, get) => Array.from({ length: n }, (_, f) => get(f)), unturn = (R, x) => [R[0] * x[0] + R[3] * x[1] + R[6] * x[2], R[1] * x[0] + R[4] * x[1] + R[7] * x[2], R[2] * x[0] + R[5] * x[1] + R[8] * x[2]];
 // From the axes of the clip's opening frame (x right, y down, z in) to the floor of the scene.
-function axes(tilt, roll, R, A) {
+export function axes(tilt, roll, R, A) {
   const up = V(Math.sin(roll), -Math.cos(roll) * Math.cos(tilt), -Math.cos(roll) * Math.sin(tilt)), f = V(0, 0, 1).addScaledVector(up, -up.z).normalize(), r = V().crossVectors(f, up);
   return (p) => R.clone().multiplyScalar(p.dot(r)).addScaledVector(A, p.dot(f)).setY(p.dot(up));
 }
 // The floor among the tracked points: the lowest plane roughly at right angles to `up` that many of them share.
-function ground(cloud, up) {
+export function ground(cloud, up) {
   // Distances are judged against each point's own, never the whole scene: buildings on the horizon must not blur the pavement.
   const far = cloud.map((p) => Math.hypot(...p)).sort((a, b) => a - b)[Math.floor(cloud.length * 0.1)] * 12, pts = cloud.map((p) => V(...p)).filter((p) => p.z > 0 && p.length() < far && p.dot(up) < 0.05 * p.length()); if (pts.length < 25) return null;
   const near = (n, d, tol) => pts.filter((p) => Math.abs(n.dot(p) + d) < tol * p.length()); let best = null, tol;
@@ -300,7 +300,7 @@ function cameraRows(cam, world, scale, up) {
 }
 // The camera on its own, with nobody to measure by. The floor gives the size if it can be seen: the camera is taken to be `up` metres above it.
 export function solveCameraOnly(cam, { up = 1.5, away = 5, right = V(1), ahead = V(0, 0, -1) }) {
-  const f = cam.travels ? ground(cam.cloud, V(0, -1, 0)) : null, tilt = f ? Math.atan2(-f.n.z, -f.n.y) : 0, roll = f ? Math.asin(clamp(f.n.x, -1, 1)) : 0; return { floor: !!f, camera: cameraRows(cam, axes(tilt, roll, right, ahead), !cam.travels ? 0 : f && f.d > 0 ? up / f.d : away / cam.depth, up) };
+  const f = cam.travels ? ground(cam.cloud, V(0, -1, 0)) : null, tilt = f ? Math.atan2(-f.n.z, -f.n.y) : 0, roll = f ? Math.asin(clamp(f.n.x, -1, 1)) : 0; const metres = !cam.travels ? 0 : f && f.d > 0 ? up / f.d : away / cam.depth; return { floor: !!f, space: { tilt, roll, metres }, camera: cameraRows(cam, axes(tilt, roll, right, ahead), metres, up) };
 }
 // How much the camera really moves: degrees turned, and whether it travels.
 export function moves(cam) { const c = cam.frames, turn = Math.max(...c.map(({ R }) => Math.acos(clamp((R[0] + R[4] + R[8] - 1) / 2, -1, 1)) * R2D)); return { turn, still: !cam.travels && turn < 0.6 }; }

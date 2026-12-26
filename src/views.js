@@ -145,7 +145,7 @@ export class View {
       if (l.type === 'camera') this.drawCam(l, n, on, live);
       else if (l.type === 'light') this.drawLight(l, n, on);
       else if (l.type === 'null') { const s = this.toScreen(new V3().setFromMatrixPosition(n.root.matrixWorld)); if (s) { g.strokeStyle = on ? '#ffd24a' : '#ff6a62'; g.lineWidth = 1.5; g.strokeRect(s.x - 7, s.y - 7, 14, 14); this.handles.push({ kind: 'body', layer: l, ...s, r: 10 }); this.tag(l.name, s, on); } }
-      else if (this.ortho && live) { const s = this.toScreen(new V3().setFromMatrixPosition(n.root.matrixWorld)); if (s) this.tag(l.name, s, on, 12); }
+      else if (this.ortho && live && (on || !l.opts.scenery)) { const s = this.toScreen(new V3().setFromMatrixPosition(n.root.matrixWorld)); if (s) this.tag(l.name, s, on, 12); }
     }
     for (const l of sel) if (l.type !== 'env') this.gizmo(l);
   }
