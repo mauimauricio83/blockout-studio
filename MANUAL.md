@@ -1,6 +1,6 @@
 # Blockout Studio manual
 
-For version 1.7. [Back to the project page](README.md)
+For version 1.7.1. [Back to the project page](README.md)
 
 A blockout is a simple grey scene that shows a video model what happens where: who moves, how fast, and what the camera does. You build it here, export it as a 720p video, and give that video to a model such as Seedance, Wan or Happy Wan together with a prompt. The prompt and your reference images decide how the result looks.
 
@@ -104,6 +104,14 @@ Distances are in metres and times in seconds. In the timeline, times are written
 - **Any number:** drag to change it, click to type. Shift is faster, Ctrl is finer.
 
 In the timeline, the eye hides a layer, the dot shows only that layer, and the lock protects it. Drag a layer up or down to change its order. Drag the ends of a bar to choose when the layer is there. Drag the bar itself to move it with its keyframes. Ctrl-click selects several layers, Shift-click a range.
+
+**Several layers at once.** Select two or more layers and Effect controls shows the settings they all have. A change goes to all of them, as one undo step.
+
+- **Drag a number** to shift every layer by the same amount. Their differences stay.
+- **Type a number** to give all of them the same value.
+- **Mixed** means that the layers have different values.
+- Stopwatches, keyframes, poses and motion presets work on all of them too.
+- Locked layers are left alone. The rows in the timeline still change one layer only.
 
 On a Mac, use Cmd where this manual says Ctrl, and Option where it says Alt.
 

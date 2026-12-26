@@ -337,6 +337,7 @@ export function setSel(ids, keepKeys) {
 // Kept between launches, one slot for each open project (see tabs.js).
 function keep(s) { try { localStorage.setItem(S.slot, s); } catch { emit('notkept'); } }
 export function commit() {
+  if (S.hold) return; // part of a change to several layers: one undo step at the end
   const s = JSON.stringify(S.project);
   if (S.hist[S.histAt] === s) return;
   S.hist.length = S.histAt + 1;
@@ -362,6 +363,7 @@ export function loadProject(p) {
 }
 // A structural edit: rebuild panels and record one undo step.
 export function edited() { emit('structure'); commit(); }
+export function together(fn) { S.hold = true; try { fn(); } finally { S.hold = false; } edited(); }
 export function descendants(id) {
   const out = new Set([id]);
   let grew = true;

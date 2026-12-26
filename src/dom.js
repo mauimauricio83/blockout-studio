@@ -42,19 +42,22 @@ export function drag(e, move, end) {
 export const fmt = (v, dec) => { const s = (+v).toFixed(dec); return +s === 0 ? (0).toFixed(dec) : s; };
 
 // Drag to scrub, click to type. Shift = 10x, Ctrl = 0.1x.
-export function numField({ get, set, done, step = 1, dec = 0, min = -Infinity, max = Infinity, unit = '', label = '' }, updaters) {
+// many: [{ get, set }], one for each layer edited together. Dragging keeps their differences, typing gives them all the same value.
+export function numField({ many, get = many[0].get, set = (v) => many.forEach((m) => m.set(v)), done, step = 1, dec = 0, min = -Infinity, max = Infinity, unit = '', label = '' }, updaters) {
   const cl = (v) => Math.min(max, Math.max(min, v));
   const e = h('span', { class: 'num', tabindex: 0, role: 'spinbutton', 'aria-label': label, title: label });
-  const show = () => { if (!e.firstElementChild) { const v = get(); e.textContent = fmt(v, dec) + (unit === '°' || unit === '%' ? unit : unit ? ' ' + unit : ''); e.setAttribute('aria-valuenow', fmt(v, dec)); } };
+  const units = (s) => s + (unit === '°' || unit === '%' ? unit : unit ? ' ' + unit : ''), mixed = () => many?.length > 1 && many.some((m) => fmt(m.get(), dec) !== fmt(get(), dec)); let from = null;
+  const show = () => { if (e.firstElementChild) return; const v = get(), mix = mixed(); e.textContent = !mix ? units(fmt(v, dec)) : from ? units((v < from[0] ? '' : '+') + fmt(v - from[0], dec)) : 'Mixed'; e.classList.toggle('mix', mix); if (mix) e.removeAttribute('aria-valuenow'); else e.setAttribute('aria-valuenow', fmt(v, dec)); };
+  const shift = (d) => many.forEach((m, i) => m.set(cl(from[i] + d)));
   const edit = () => {
     if (e.firstElementChild) return;
-    const i = h('input', { class: 'numedit', 'aria-label': label }); i.value = fmt(get(), dec);
+    const i = h('input', { class: 'numedit', 'aria-label': label }); i.value = mixed() ? '' : fmt(get(), dec); i.placeholder = mixed() ? 'All' : '';
     e.replaceChildren(i); i.focus(); i.select();
     let over = false;
     const finish = (ok) => {
       if (over) return; over = true;
       const v = parseFloat(i.value.replace(',', '.')); e.replaceChildren();
-      if (ok && Number.isFinite(v) && fmt(v, dec) !== fmt(get(), dec)) { set(cl(v)); show(); done?.(); } else show();
+      if (ok && Number.isFinite(v) && (mixed() || fmt(v, dec) !== fmt(get(), dec))) { set(cl(v)); show(); done?.(); } else show();
     };
     i.addEventListener('blur', () => finish(true));
     i.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') { finish(true); if (e.isConnected) e.focus(); } if (ev.key === 'Escape') finish(false); });
@@ -63,15 +66,15 @@ export function numField({ get, set, done, step = 1, dec = 0, min = -Infinity, m
     if (e.firstElementChild || ev.button) return;
     ev.stopPropagation(); e.focus();
     const v0 = get(); document.body.classList.add('scrubbing');
-    let last = ev.clientX, acc = v0;
-    drag(ev, (m) => { const k = m.shiftKey ? 10 : m.ctrlKey || m.metaKey ? 0.1 : 1; acc = cl(acc + (m.clientX - last) * step * k); last = m.clientX; set(acc); show(); },
-      (_, moved) => { document.body.classList.remove('scrubbing'); if (moved) done?.(); else edit(); });
+    let last = ev.clientX, acc = v0, sum = 0; const group = many?.length > 1; if (group) from = many.map((m) => m.get());
+    drag(ev, (m) => { const k = m.shiftKey ? 10 : m.ctrlKey || m.metaKey ? 0.1 : 1; const d = (m.clientX - last) * step * k; last = m.clientX; if (group) shift(sum += d); else set(acc = cl(acc + d)); show(); },
+      (_, moved) => { document.body.classList.remove('scrubbing'); from = null; show(); if (moved) done?.(); else edit(); });
   });
   e.addEventListener('keydown', (ev) => {
     if (ev.target !== e) return;
     if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); edit(); }
     const s = ev.key === 'ArrowUp' ? 1 : ev.key === 'ArrowDown' ? -1 : 0;
-    if (s) { ev.preventDefault(); ev.stopPropagation(); set(cl(get() + s * step * (ev.shiftKey ? 20 : 2))); show(); done?.(); }
+    if (s) { ev.preventDefault(); ev.stopPropagation(); const d = s * step * (ev.shiftKey ? 20 : 2); if (many?.length > 1) { from = many.map((m) => m.get()); shift(d); from = null; } else set(cl(get() + d)); show(); done?.(); }
   });
   show(); updaters?.push(show);
   return e;
