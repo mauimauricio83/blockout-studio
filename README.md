@@ -53,7 +53,7 @@ Here the blockout also sets the arms and legs. The render copies the poses close
 
 [![A blockout with a pink and a green block at a café table on the left, a frilly 1890s Paris couple leaping up as he kicks the table away on the right](samples/cafe-knock-knock-side-by-side.gif)](samples/cafe-knock-knock-side-by-side.mp4?raw=true)
 
-A 15-second scene with hard cuts between six cameras: a knock knock joke in mid shots, a silence, then a kicked table and two fighting stances in slow motion. Each cut is a camera layer with its own start and end, and Happy Wan kept all five cuts on the same frames. It also added a small jump to a wider framing at the kick, which is not in the blockout. [Get the full video, with sound](samples/cafe-knock-knock-side-by-side.mp4?raw=true), open the [project file](samples/cafe-knock-knock.blockout.json) in Blockout Studio, or read the [prompt](samples/cafe-knock-knock-prompt.txt).
+A 15-second scene with hard cuts between six cameras: a knock knock joke in mid shots, a silence, then a kicked table and two fighting stances in slow motion. Each cut is a camera layer with its own start and end, and Happy Wan kept all five cuts on the same frames. [Get the full video, with sound](samples/cafe-knock-knock-side-by-side.mp4?raw=true), open the [project file](samples/cafe-knock-knock.blockout.json) in Blockout Studio, or read the [prompt](samples/cafe-knock-knock-prompt.txt).
 
 | Woman | Man |
 | --- | --- |
