@@ -245,6 +245,7 @@ export const activeCamera = (p, t) => p.layers.find((l) => l.type === 'camera' &
 
 // ---------- app state ----------
 export const S = {
+  slot: 'blockout-autosave',
   project: null, t: 0, sel: [], selKeys: new Set(), playing: false, loop: true, autoKey: false, tool: 'select',
   guides: false, pass: 'full', listeners: {}, hist: [], histAt: -1,
 };
@@ -290,6 +291,8 @@ export function setSel(ids, keepKeys) {
   S.sel = ids; if (!keepKeys) S.selKeys.clear();
   emit('structure');
 }
+// Kept between launches, one slot for each open project (see tabs.js).
+function keep(s) { try { localStorage.setItem(S.slot, s); } catch { emit('notkept'); } }
 export function commit() {
   const s = JSON.stringify(S.project);
   if (S.hist[S.histAt] === s) return;
@@ -297,7 +300,7 @@ export function commit() {
   S.hist.push(s);
   if (S.hist.length > 150) S.hist.shift();
   S.histAt = S.hist.length - 1;
-  try { localStorage.setItem('blockout-autosave', s); } catch { /* storage unavailable */ }
+  keep(s);
   emit('history');
 }
 export function undo(dir) {
@@ -307,7 +310,7 @@ export function undo(dir) {
   S.project = JSON.parse(S.hist[i]);
   S.sel = S.sel.filter(layerById); S.selKeys.clear();
   S.t = clamp(S.t, 0, lastT());
-  try { localStorage.setItem('blockout-autosave', S.hist[i]); } catch { /* storage unavailable */ }
+  keep(S.hist[i]);
   emit('structure'); emit('history');
 }
 export function loadProject(p) {

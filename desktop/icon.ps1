@@ -17,7 +17,7 @@ function New-IconPng([int]$s) {
   $g.Dispose(); $m = New-Object IO.MemoryStream; $b.Save($m, [Drawing.Imaging.ImageFormat]::Png); $b.Dispose(); ,$m.ToArray()
 }
 $sizes = 16,24,32,48,64,256; $png = @(); foreach ($s in $sizes) { $png += ,(New-IconPng $s) }
-[IO.File]::WriteAllBytes("$dir\icon.png", $png[4]); [IO.File]::WriteAllBytes("$dir\icon-256.png", $png[5])
+[IO.File]::WriteAllBytes("$dir\icon-1024.png", (New-IconPng 1024)); [IO.File]::WriteAllBytes("$dir\icon.png", $png[4]); [IO.File]::WriteAllBytes("$dir\icon-256.png", $png[5])
 $ms = New-Object IO.MemoryStream; $w = New-Object IO.BinaryWriter $ms
 $w.Write([uint16]0); $w.Write([uint16]1); $w.Write([uint16]$sizes.Count); $off = 6 + 16 * $sizes.Count
 for ($i=0; $i -lt $sizes.Count; $i++) { $z = [byte]($sizes[$i] % 256); $w.Write($z); $w.Write($z); $w.Write([uint16]0); $w.Write([uint16]1); $w.Write([uint16]32); $w.Write([uint32]$png[$i].Length); $w.Write([uint32]$off); $off += $png[$i].Length }

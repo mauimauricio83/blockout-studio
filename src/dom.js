@@ -1,4 +1,6 @@
 // Small DOM helpers and the scrubbable number field.
+export const MAC = /mac/i.test(navigator.platform);
+export const kb = (s) => (MAC ? s.replace(/Ctrl\+Shift\+/g, '⇧⌘').replace(/Ctrl\+(?=[A-Z]\b|Tab)/g, '⌘').replace(/Alt\+(?=[[\]])/g, '⌥').replace(/\bCtrl\b/g, 'Cmd').replace(/\bAlt\b/g, 'Option') : s); // shortcuts as this computer writes them
 export function h(tag, props = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {
@@ -62,7 +64,7 @@ export function numField({ get, set, done, step = 1, dec = 0, min = -Infinity, m
     ev.stopPropagation(); e.focus();
     const v0 = get(); document.body.classList.add('scrubbing');
     let last = ev.clientX, acc = v0;
-    drag(ev, (m) => { const k = m.shiftKey ? 10 : m.ctrlKey ? 0.1 : 1; acc = cl(acc + (m.clientX - last) * step * k); last = m.clientX; set(acc); show(); },
+    drag(ev, (m) => { const k = m.shiftKey ? 10 : m.ctrlKey || m.metaKey ? 0.1 : 1; acc = cl(acc + (m.clientX - last) * step * k); last = m.clientX; set(acc); show(); },
       (_, moved) => { document.body.classList.remove('scrubbing'); if (moved) done?.(); else edit(); });
   });
   e.addEventListener('keydown', (ev) => {
@@ -84,7 +86,7 @@ export function check(label, value, onchange) {
 }
 export function menu(x, y, items) {
   document.querySelector('.menu')?.remove();
-  const m = h('div', { class: 'menu', role: 'menu' }, items.map((it) => it === '-' ? h('hr') : h('button', { role: 'menuitem', disabled: !!it.disabled, onclick: () => { close(); it.run(); } }, h('span', {}, it.label), it.key && h('kbd', {}, it.key))));
+  const m = h('div', { class: 'menu', role: 'menu' }, items.map((it) => it === '-' ? h('hr') : h('button', { role: 'menuitem', disabled: !!it.disabled, onclick: () => { close(); it.run(); } }, h('span', {}, it.label), it.key && h('kbd', {}, kb(it.key)))));
   const close = () => { m.remove(); removeEventListener('pointerdown', away, true); removeEventListener('keydown', esc, true); };
   const away = (e) => { if (!m.contains(e.target)) close(); };
   const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };

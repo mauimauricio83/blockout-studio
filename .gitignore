@@ -4,3 +4,4 @@ dist/*
 !dist/Blockout Studio.exe
 !dist/Blockout Studio.html
 work/
+work-mac-*/

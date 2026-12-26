@@ -15,11 +15,11 @@ export class Reference {
   }
   get clip() { return S.project.ref; }
   async use(file) {
-    let v; const url = URL.createObjectURL(file);
+    const home = S.slot; let v; const url = URL.createObjectURL(file);
     try { v = await load(url); } catch (e) { URL.revokeObjectURL(url); return toast(e.message, true); }
     if (!Number.isFinite(v.duration)) { v.currentTime = 1e7; await new Promise((r) => { v.ondurationchange = r; setTimeout(r, 3000); }); } // clips without a stored length
     if (!(v.duration > 0) || !Number.isFinite(v.duration)) { URL.revokeObjectURL(url); return toast('The length of this clip could not be read. Convert it to an H.264 MP4 and try again.', true); }
-    const asset = await putAsset(file, file.name, 'video'), old = this.clip;
+    const asset = await putAsset(file, file.name, 'video'), old = (S.slot !== home && emit('gotab', home), this.clip); if (S.slot !== home) return URL.revokeObjectURL(url); // its project was closed while the clip loaded
     this.attach(v, asset, url);
     S.project.ref = { asset, name: file.name, dur: v.duration, in: old?.in ?? 0, out: null, trim: 0, speed: 1, loop: false, sound: old?.sound ?? true, overlay: old?.overlay ?? false, opacity: old?.opacity ?? 50 };
     edited(); toast(`${file.name} is now your reference clip.`);

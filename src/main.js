@@ -3,13 +3,14 @@ import { Stage } from './stage.js';
 import { View, VIEW_MODES } from './views.js';
 import { Panel } from './panel.js';
 import { Timeline, timecode } from './timeline.js';
-import { h, icon, menu, dialog, toast, askSave, askFolder, safeName, select, drag, numField } from './dom.js';
+import { h, icon, menu, dialog, toast, askSave, askFolder, kb, MAC, safeName, select, drag, numField } from './dom.js';
 import { exportMp4, frameCount, RATES } from './export.js';
 import { Reference } from './ref.js';
 import { describe } from './prompt.js';
 import { mocapDialog, sceneryDialog } from './mocapui.js';
 import * as mocap from './mocap.js';
 import { putAsset, getAsset, tidyAssets, toBase64, fromBase64 } from './assets.js';
+import { Tabs } from './tabs.js';
 import { parseModel, keepModel, forgetModel, modelsReady } from './models3d.js';
 
 const $ = (id) => document.getElementById(id);
@@ -165,8 +166,9 @@ async function useClip(f) { if (!f) return; stop(); showRef(true); await ref.use
 let swapping = null;
 async function useModel(f) {
   if (!f) return; const to = swapping && layerById(swapping); swapping = null;
+  const home = tabs.now;
   try {
-    const m = await parseModel(f), asset = await putAsset(f, f.name, 'model'); keepModel(asset, m);
+    const m = await parseModel(f), asset = await putAsset(f, f.name, 'model'); keepModel(asset, m); tabs.go(home); if (tabs.now !== home) return;
     const big = Math.max(...m.size), odd = big > 60 || big < 0.03, fit = +(odd ? 2 : big).toFixed(3);
     if (to) { to.opts.asset = asset; to.opts.file = f.name; to.opts.fit = fit; edited(); } else add('model', { asset, file: f.name, fit });
     if (odd) toast(`${f.name} was ${big > 60 ? 'very large' : 'very small'}, so it was scaled to 2 m. Change Longest side to adjust it.`); else if (m.tris > 400000) toast(`${f.name} is very detailed (${Math.round(m.tris / 1000)}k triangles), so playback may be slow.`);
@@ -177,25 +179,34 @@ on('swapmodel', (l) => { swapping = l.id; $('gfile').click(); });
 function addMarker() { const p = S.project; if (p.markers.some((m) => Math.abs(m.t - S.t) < 0.5 / p.fps)) return; p.markers.push({ id: uid(), t: S.t, name: String(p.markers.length + 1) }); p.markers.sort((a, b) => a.t - b.t); edited(); }
 
 // ---- files ----
-function confirmReplace(title, fn) { const d = dialog(title, h('p', {}, 'This replaces the open project. Save it first if you want to keep it.'), [h('button', { onclick: () => d.close() }, 'Cancel'), h('button', { class: 'pri', onclick: () => { d.close(); fn(); } }, title)]); }
+const tabs = new Tabs({
+  host: $('tabs'), stop, save: () => save(), demo: demoProject,
+  look: () => views.map((v) => ({ mode: v.mode, scale: v.scale, center: v.center.clone(), orbit: { ...v.orbit, c: v.orbit.c.clone() } })),
+  frame: (look) => { flush(); views.forEach((v, i) => { if (!look) return v.fit(); const { mode, scale, center, orbit } = look[i]; Object.assign(v, { mode, scale, orbit: { ...orbit, c: orbit.c.clone() } }); v.center.copy(center); const s = $('vh' + i).querySelector('select'); if (s) s.value = mode; }); emit('redraw'); },
+});
+on('gotab', (slot) => tabs.go(tabs.list.find((t) => t.slot === slot)));
+let told = false; on('notkept', () => { if (told) return; told = true; toast('There is no room left to keep your open projects for next time. Save them to files before you close the app.', true); });
 const pick = async (name, kind) => { try { return await askSave(name, kind); } catch (e) { toast('Could not open the save window. ' + e.message, true); return null; } };
-const saveTo = async (to, blob, msg) => { try { await to.write(blob); toast(msg); } catch (e) { await to.discard(); toast('Could not save. ' + e.message, true); } };
+const saveTo = async (to, blob, msg) => { try { await to.write(blob); toast(msg); return true; } catch (e) { await to.discard(); toast('Could not save. ' + e.message, true); } };
 const modelIds = () => { const ids = new Set(); eachShot((d) => d.layers.forEach((l) => l.type === 'model' && l.opts.asset && ids.add(l.opts.asset))); return ids; };
 async function save() {
-  const to = await pick(safeName(S.project.name) + '.blockout.json', 'json'); if (!to) return; const assets = {};
-  for (const id of modelIds()) { const a = await getAsset(id); if (a) assets[id] = { name: a.name, data: await toBase64(a.blob) }; } // 3D models travel with the project
-  await saveTo(to, new Blob([JSON.stringify({ ...S.project, ...(Object.keys(assets).length && { assets }) }, null, 1)], { type: 'application/json' }), `Saved ${to.name}.`);
+  const tab = tabs.now, src = JSON.stringify(S.project), ids = modelIds(), to = await pick(safeName(S.project.name) + '.blockout.json', 'json'); if (!to) return false; const assets = {};
+  for (const id of ids) { const a = await getAsset(id); if (a) assets[id] = { name: a.name, data: await toBase64(a.blob) }; } // 3D models travel with the project
+  const ok = await saveTo(to, new Blob([JSON.stringify({ ...JSON.parse(src), ...(Object.keys(assets).length && { assets }) }, null, 1)], { type: 'application/json' }), `Saved ${to.name}.`); if (ok) { tab.saved = src; tab.fresh = false; tabs.changed(); }
+  return !!ok;
 }
 async function open(file) {
   if (!file) return; if (/\.glb$/i.test(file.name)) return useModel(file); if (file.type.startsWith('video/') || /\.(mp4|mov|webm|mkv|m4v)$/i.test(file.name)) return useClip(file);
   try {
-    const d = JSON.parse(await file.text()), p = validateProject(d); stop();
+    const d = JSON.parse(await file.text()), p = validateProject(d);
     for (const [id, a] of Object.entries(d.assets || {})) if (typeof a?.data === 'string') { await putAsset(fromBase64(a.data, 'model/gltf-binary'), String(a.name), 'model', id); forgetModel(id); }
-    loadProject(p); views.forEach((v) => { flush(); v.fit(); }); toast(`Opened ${S.project.name}.`);
+    tabs.add(p); toast(`Opened ${S.project.name}.`);
   } catch (e) { toast(e instanceof SyntaxError ? 'That file is not a Blockout Studio project.' : e.message, true); }
 }
-for (const [id, fn] of [['file', open], ['vfile', useClip], ['gfile', useModel]]) $(id).onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; fn(f); };
-addEventListener('dragover', (e) => e.preventDefault()); addEventListener('drop', (e) => { e.preventDefault(); open(e.dataTransfer.files[0]); });
+const openAll = async (files) => { for (const f of [...files]) await open(f); };
+$('file').onchange = async (e) => { const f = [...e.target.files]; e.target.value = ''; await openAll(f); };
+for (const [id, fn] of [['vfile', useClip], ['gfile', useModel]]) $(id).onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; fn(f); };
+addEventListener('dragover', (e) => e.preventDefault()); addEventListener('drop', (e) => { e.preventDefault(); openAll(e.dataTransfer.files); });
 const frameBlob = (t, pass = S.pass) => {
   const p = S.project, c = document.createElement('canvas'); c.width = p.width; c.height = p.height; stage.sync();
   if (pass === 'depth') { const r = stage.autoDepth(); stage.setDepthRange(r.near, r.far); }
@@ -275,14 +286,14 @@ async function runExport({ kinds, all, from, to, bitrate, out, dir, depth }) {
   }
 }
 function help() {
-  const rows = [['Space', 'Play or pause'], ['← →', 'Step one frame (Shift: ten)'], ['Home / End', 'First or last frame'], ['J / K', 'Previous or next keyframe'], ['V / C', 'Select tool / Camera tool'], ['P A R S T', 'Show position, aim, rotation, scale, opacity'], ['U', 'Show animated properties'], ['F9', 'Easy ease selected keyframes'], ['[ ]', 'Move layer start or end to playhead'], ['Alt+[ ]', 'Trim layer to playhead'], ['Ctrl+D', 'Duplicate layer'], ['Ctrl+Shift+D', 'Split layer'], ['Ctrl+C / V', 'Copy or paste keyframes or layers'], ['Ctrl+Z / Shift+Z', 'Undo or redo'], ['M', 'Add a marker (also while playing)'], ['F', 'Fit 3D views'], ['Del', 'Delete keyframes or layers']];
-  const m = [['Drag an object', 'Moves it. In perspective and the program monitor it slides on the floor; hold Shift to lift it.'], ['Drag an arrow', 'Moves along one axis. Hold Ctrl to snap to 0.25 m.'], ['Yellow dot (Top view)', 'Turns the object. Hold Shift to snap to 15°.'], ['Pink diamond', 'Where the camera or light is aimed.'], ['Camera tool, program monitor', 'Drag to orbit, right-drag to dolly, Shift-drag to truck, wheel to dolly, Alt+wheel to zoom the lens.'], ['3D views', 'Wheel zooms. Drag empty space to pan, or to orbit in Perspective.'], ['Timeline', 'Ctrl+wheel zooms, Shift+wheel scrolls. Right-click keyframes to change easing. Keyframes and bars snap to markers.'], ['Shots', 'Click a tab to open a shot, right-click it for more. Right-click a layer to copy it to the other shots.'], ['Any number', 'Drag to change, click to type. Shift is faster, Ctrl is finer.']];
-  const d = dialog('Controls', h('div', { class: 'help' }, h('dl', {}, rows.map(([k, v]) => [h('dt', {}, h('kbd', {}, k)), h('dd', {}, v)])), h('dl', { class: 'wide' }, m.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))), [h('button', { class: 'pri', onclick: () => d.close() }, 'Close')]);
+  const rows = [['Space', 'Play or pause'], ['← →', 'Step one frame (Shift: ten)'], ['Home / End', 'First or last frame'], ['J / K', 'Previous or next keyframe'], ['V / C', 'Select tool / Camera tool'], ['P A R S T', 'Show position, aim, rotation, scale, opacity'], ['U', 'Show animated properties'], ['F9', 'Easy ease selected keyframes'], ['[ ]', 'Move layer start or end to playhead'], ['Alt+[ ]', 'Trim layer to playhead'], ['Ctrl+D', 'Duplicate layer'], ['Ctrl+Shift+D', 'Split layer'], ['Ctrl+C / V', 'Copy or paste keyframes or layers'], ['Ctrl+Z / Shift+Z', 'Undo or redo'], ['Ctrl+Tab', 'Next open project (desktop app)'], ['M', 'Add a marker (also while playing)'], ['F', 'Fit 3D views'], ['Del', 'Delete keyframes or layers']];
+  const m = [['Drag an object', 'Moves it. In perspective and the program monitor it slides on the floor; hold Shift to lift it.'], ['Drag an arrow', 'Moves along one axis. Hold Ctrl to snap to 0.25 m.'], ['Yellow dot (Top view)', 'Turns the object. Hold Shift to snap to 15°.'], ['Pink diamond', 'Where the camera or light is aimed.'], ['Camera tool, program monitor', 'Drag to orbit, right-drag to dolly, Shift-drag to truck, wheel to dolly, Alt+wheel to zoom the lens.'], ['3D views', 'Wheel zooms. Drag empty space to pan, or to orbit in Perspective.'], ['Timeline', 'Ctrl+wheel zooms, Shift+wheel scrolls. Right-click keyframes to change easing. Keyframes and bars snap to markers.'], ['Projects', 'Each open project has its own tab at the top, with its own undo history. A blue dot means it has changes that are not saved to a file. Layers can be copied from one project and pasted into another.'], ['Shots', 'Click a tab to open a shot, right-click it for more. Right-click a layer to copy it to the other shots.'], ['Any number', 'Drag to change, click to type. Shift is faster, Ctrl is finer.']];
+  const d = dialog('Controls', h('div', { class: 'help' }, h('dl', {}, rows.map(([k, v]) => [h('dt', {}, h('kbd', {}, kb(k))), h('dd', {}, v)])), h('dl', { class: 'wide' }, m.map(([k, v]) => [h('dt', {}, k), h('dd', {}, kb(v))]))), [h('button', { class: 'pri', onclick: () => d.close() }, 'Close')]);
 }
 
 // ---- top bar and transport ----
 const under = (e, items) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.left, r.bottom + 2, items); };
-$('mfile').onclick = (e) => under(e, [{ label: 'New project', run: () => confirmReplace('New project', () => loadProject(emptyProject())) }, { label: 'Load demo shot', run: () => confirmReplace('Load demo shot', () => loadProject(demoProject())) }, '-', { label: 'Open project…', key: 'Ctrl+O', run: () => $('file').click() }, { label: 'Save project…', key: 'Ctrl+S', run: save }, '-', { label: 'Open reference clip…', run: () => $('vfile').click() }, { label: 'Import 3D model…', run: () => { swapping = null; $('gfile').click(); } }, '-', { label: 'Save first and last frame…', run: firstLast }, { label: 'Export…', key: 'Ctrl+M', run: exportDialog }]);
+$('mfile').onclick = (e) => under(e, [{ label: 'New project', key: 'Ctrl+N', run: () => tabs.add(emptyProject(), true) }, { label: 'Open demo shot', run: () => tabs.add(demoProject()) }, '-', { label: 'Open project…', key: 'Ctrl+O', run: () => $('file').click() }, { label: 'Save project…', key: 'Ctrl+S', run: save }, { label: 'Close project', key: 'Ctrl+W', run: () => tabs.close(tabs.now) }, '-', { label: 'Open reference clip…', run: () => $('vfile').click() }, { label: 'Import 3D model…', run: () => { swapping = null; $('gfile').click(); } }, '-', { label: 'Save first and last frame…', run: firstLast }, { label: 'Export…', key: 'Ctrl+M', run: exportDialog }]);
 $('mglb').onclick = () => { swapping = null; $('gfile').click(); }; $('tref').onclick = () => showRef($('pref').hidden); $('refx').onclick = () => showRef(false); $('prompt').onclick = promptDialog; $('mark').onclick = addMarker;
 const setPass = (k) => { S.pass = k; if (k === 'depth') { stop(); const r = stage.autoDepth(); stage.setDepthRange(r.near, r.far); } [...$('passes').children].forEach((x) => x.setAttribute('aria-pressed', x.dataset.k === k)); emit('redraw'); };
 $('passes').append(...[['full', 'Blockout', 'What you are building'], ['clean', 'Clean', 'Without labels or grid'], ['depth', 'Depth', 'Near is white, far is black']].map(([k, n, t]) => h('button', { 'data-k': k, title: t, 'aria-pressed': k === 'full', onclick: () => setPass(k) }, n)));
@@ -314,7 +325,7 @@ for (const s of document.querySelectorAll('.split')) s.addEventListener('pointer
 addEventListener('keydown', (e) => {
   if (exporting || document.querySelector('dialog[open]') || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !['range', 'checkbox', 'color'].includes(e.target.type)) return;
   const c = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), f = 1 / S.project.fps; let hit = true;
-  if (c && k === 'z') undo(e.shiftKey ? 1 : -1); else if (c && k === 'y') undo(1); else if (c && k === 's') save(); else if (c && k === 'o') $('file').click(); else if (c && k === 'm') exportDialog();
+  if (c && k === 'z') undo(e.shiftKey ? 1 : -1); else if (c && k === 'y') undo(1); else if (c && k === 's') save(); else if (c && k === 'o') $('file').click(); else if (c && k === 'm') exportDialog(); else if (c && k === 'n') tabs.add(emptyProject(), true); else if (c && k === 'w') tabs.close(tabs.now); else if (c && k === 'tab') tabs.step(e.shiftKey ? -1 : 1);
   else if (c && k === 'd') e.shiftKey ? split() : duplicate();
   else if (c && k === 'c') { if (tl.copy()) clip = null; else { clip = selected().map((l) => structuredClone(l)); if (clip.length) toast('Layer copied.'); } } else if (c && k === 'v') { if (clip?.length) duplicate(clip); else tl.paste(); } else if (c && k === 'a') { if (S.sel.length === 1 && S.selKeys.size) for (const p of Object.values(selected()[0].props)) p.keys.forEach((x) => S.selKeys.add(x.id)); else S.sel = S.project.layers.filter((l) => l.type !== 'env').map((l) => l.id); emit('structure'); } else if (c) hit = false;
   else if (k === ' ') play(); else if (k === 'home') { stop(); setTime(0); } else if (k === 'end') { stop(); setTime(lastT()); } else if (k === 'arrowleft' || k === 'pageup') { stop(); setTime(S.t - f * (e.shiftKey ? 10 : 1)); } else if (k === 'arrowright' || k === 'pagedown') { stop(); setTime(S.t + f * (e.shiftKey ? 10 : 1)); }
@@ -326,10 +337,8 @@ addEventListener('keydown', (e) => {
 });
 
 // ---- start ----
-let start = null;
-try { const s = localStorage.getItem('blockout-autosave'); if (s) start = validateProject(JSON.parse(s)); } catch { /* fall back to the demo */ }
-loadProject(start || demoProject());
-if (!start) S.sel = [S.project.layers[0].id];
+if (MAC) for (const e of document.querySelectorAll('[title]')) e.title = kb(e.title);
+if (tabs.restore()) { S.sel = [S.project.layers[0].id]; emit('structure'); }
 flush(); views.forEach((v) => v.fit()); requestAnimationFrame(loop);
-{ const keep = modelIds(); eachShot((d) => d.ref && keep.add(d.ref.asset)); tidyAssets(keep); }
-window.blockout = { mocap, mocapDialog, sceneryDialog, ref, describe, useClip, useModel, newShot, goShot, eachShot, runExport, frameBlob, setPass, setLength, open, targetIssues, fitTarget, refAt, copyToShots, flush, S, stage, exportMp4, frameCount, views, program, tl, setTime, setVal, addKey, val, edited, loadProject, demoProject, emptyProject, validateProject, add };
+tidyAssets(new Set(tabs.list.flatMap((t) => [...tabs.json(t).matchAll(/"asset":"([^"]+)"/g)].map((m) => m[1]))));
+window.blockout = { tabs, mocap, mocapDialog, sceneryDialog, ref, describe, useClip, useModel, newShot, goShot, eachShot, runExport, frameBlob, setPass, setLength, open, targetIssues, fitTarget, refAt, copyToShots, flush, S, stage, exportMp4, frameCount, views, program, tl, setTime, setVal, addKey, val, edited, loadProject, demoProject, emptyProject, validateProject, add };

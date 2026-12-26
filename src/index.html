@@ -29,8 +29,9 @@
   <button id="export" class="pri" title="Export (Ctrl+M)">Export</button>
   <input id="vfile" type="file" accept="video/*,.mp4,.mov,.webm,.mkv,.m4v" hidden>
   <input id="gfile" type="file" accept=".glb" hidden>
-  <input id="file" type="file" accept=".json" hidden>
+  <input id="file" type="file" accept=".json" multiple hidden>
 </header>
+<div id="tabs" role="tablist" aria-label="Open projects"></div>
 <main>
   <div id="lcol"><section class="pan" id="pfx"><h2>Effect controls</h2><div id="fx"></div></section>
     <div class="split h" data-k="rh" id="rsplit" hidden></div>

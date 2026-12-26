@@ -243,7 +243,7 @@ export class View {
     if (pk) { const l = layerById(pk.object.userData.layer); if (!S.sel.includes(l.id) || e.shiftKey) this.choose(l, e); return this.start({ kind: 'body', layer: l, origin: pk.point }, e, x, y); }
     if (!this.program) this.nav(e, true); else if (S.sel.length) setSel([]);
   }
-  choose(l, e) { setSel(e.shiftKey || e.ctrlKey ? (S.sel.includes(l.id) ? S.sel.filter((i) => i !== l.id) : [l.id, ...S.sel]) : [l.id]); }
+  choose(l, e) { setSel(e.shiftKey || e.ctrlKey || e.metaKey ? (S.sel.includes(l.id) ? S.sel.filter((i) => i !== l.id) : [l.id, ...S.sel]) : [l.id]); }
   toLocal(l, d) { const m = new THREE.Matrix3().setFromMatrix4(this.stage.nodes.get(l.id).root.parent.matrixWorld).invert(); return d.clone().applyMatrix3(m); }
   start(q, e, x, y) {
     const l = q.layer, id = q.kind === 'poi' ? 'poi' : 'position', o = q.origin || new V3().setFromMatrixPosition(this.stage.nodes.get(l.id).root.matrixWorld);
@@ -265,7 +265,7 @@ export class View {
       }
       this.lastD = d.clone();
       for (const s of group) {
-        const ld = this.toLocal(s, d), v = v0.get(s).map((c, i) => c + ld.getComponent(i)).map((c, i) => (m.ctrlKey && Math.abs(ld.getComponent(i)) > 1e-4 ? Math.round(c * 4) / 4 : c));
+        const ld = this.toLocal(s, d), v = v0.get(s).map((c, i) => c + ld.getComponent(i)).map((c, i) => ((m.ctrlKey || m.metaKey) && Math.abs(ld.getComponent(i)) > 1e-4 ? Math.round(c * 4) / 4 : c));
         if (q.kind === 'key') q.key.v = v; else setVal(s, id, v);
         if (s === l && q.kind !== 'key' && id === 'position' && l.type === 'camera' && m.shiftKey && this.ortho && poi0 && l.opts.aim === 'poi') setVal(l, 'poi', poi0.map((c, i) => c + ld.getComponent(i)));
       }

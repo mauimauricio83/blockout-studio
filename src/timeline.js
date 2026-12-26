@@ -19,7 +19,7 @@ export class Timeline {
     this.ruler.addEventListener('pointerdown', (e) => { emit('stop'); const go = (ev) => setTime(this.at(ev.clientX)); go(e); drag(e, go); });
     this.hs.addEventListener('pointerdown', (e) => { const a = this.t0, w = this.hs.clientWidth; drag(e, (_, dx) => { this.t0 = a + (dx / w) * this.span(); this.layout(); }); });
     host.addEventListener('wheel', (e) => {
-      if (e.ctrlKey || e.altKey) { e.preventDefault(); this.zoom(Math.exp(-e.deltaY * 0.0015), e.clientX); } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) { e.preventDefault(); this.t0 += (e.deltaX || e.deltaY) / this.pps; this.layout(); }
+      if (e.ctrlKey || e.metaKey || e.altKey) { e.preventDefault(); this.zoom(Math.exp(-e.deltaY * 0.0015), e.clientX); } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) { e.preventDefault(); this.t0 += (e.deltaX || e.deltaY) / this.pps; this.layout(); }
     }, { passive: false });
     new ResizeObserver(() => this.layout()).observe(host);
   }
@@ -170,7 +170,7 @@ export class Timeline {
   picked() { return this.all().filter((x) => S.selKeys.has(x.k.id) && !x.l.locked); }
   keyDown(e, l, id, k) {
     if (e.button) return; e.stopPropagation(); emit('stop');
-    if (e.shiftKey || e.ctrlKey) { S.selKeys.has(k.id) ? S.selKeys.delete(k.id) : S.selKeys.add(k.id); } else if (!S.selKeys.has(k.id)) S.selKeys = new Set([k.id]);
+    if (e.shiftKey || e.ctrlKey || e.metaKey) { S.selKeys.has(k.id) ? S.selKeys.delete(k.id) : S.selKeys.add(k.id); } else if (!S.selKeys.has(k.id)) S.selKeys = new Set([k.id]);
     if (!S.sel.includes(l.id)) { S.sel = [l.id]; emit('structure'); } else { this.keys(); emit('redraw'); }
     if (l.locked) return;
     const list = this.picked().map((x) => ({ ...x, t: x.k.t })), lo = Math.min(...list.map((x) => x.t));
@@ -178,7 +178,7 @@ export class Timeline {
     const k0 = k.t;
   }
   marquee(e) {
-    const add = e.shiftKey || e.ctrlKey, was = add ? new Set(S.selKeys) : new Set(), box = h('div', { class: 'marq' }); document.body.append(box);
+    const add = e.shiftKey || e.ctrlKey || e.metaKey, was = add ? new Set(S.selKeys) : new Set(), box = h('div', { class: 'marq' }); document.body.append(box);
     drag(e, (m) => {
       const a = { l: Math.min(e.clientX, m.clientX), r: Math.max(e.clientX, m.clientX), t: Math.min(e.clientY, m.clientY), b: Math.max(e.clientY, m.clientY) };
       box.style.cssText = `left:${a.l}px;top:${a.t}px;width:${a.r - a.l}px;height:${a.b - a.t}px`; S.selKeys = new Set(was);

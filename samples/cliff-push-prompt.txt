@@ -1,0 +1,15 @@
+One continuous 12-second live-action shot, no cuts. Follow the reference video exactly for camera path, framing, timing, positions and body lean. The red block is the VILLAIN, the blue block is the HERO. The blocks show only placement and timing: replace them with real people who move naturally, with weight, balance and expressive hands. Do not show blocks, labels, a grid or flat grey surfaces.
+
+Setting: the rim of a deep, narrow desert canyon at night in a violent storm. Layered sandstone walls, tall dark mesas behind, a black river far below. Heavy wind-driven rain, wet rock, dust and spray, streaming clothes. Near-black blue night, lit mainly by frequent, irregular lightning that throws hard white flashes and long shadows. Photorealistic, anamorphic, high contrast, fine film grain.
+
+Characters: use the reference images for faces and clothes. The villain is a gaunt man in his fifties with slicked grey hair, a scar through one eyebrow and a long black leather coat. The hero is a man in his thirties with short dark hair, stubble, a worn tan canvas jacket over a dark shirt, and jeans.
+
+0.0-1.6 s: Two-shot in profile, villain on the left, hero on the right with his back to the cliff edge. They stare each other down in the rain. The hero raises his hands slightly, wary.
+1.6-2.2 s: The camera flies in fast to a close-up of the villain's face.
+2.2-4.2 s: Close-up. Rain runs down his face, lightning flares across it. He looks at the hero, gives a cold half smile and says in a low, dry voice: "Deal with it." Clear lip sync. Only the villain speaks this line.
+4.2-4.8 s: The camera flies back out to the same two-shot.
+4.8-5.4 s: The villain draws back, then shoves the hero hard in the chest with both hands. Full speed, sudden.
+5.4-6.4 s: Time ramps down into slow motion. The hero tips backwards off the edge, arms flung out, boots leaving the rock, shock on his face. The camera rises and tilts down over the edge. The villain stays on the rim and watches.
+6.4-12 s: Extreme slow motion. Top shot, looking straight down. The camera follows the hero as he falls on his back, face up to camera, arms reaching up, legs slowly kicking, jacket rippling. Raindrops hang and fall beside him. The canyon walls slide past, the view slowly rotates and he gets smaller above the dark river. Lightning lights the whole canyon from above. He is still falling when the shot ends: no impact.
+
+Sound: howling wind, heavy rain, rolling thunder with sharp cracks. In the close-up the storm dips so the line is clear. A dull thump at the shove. As time slows, the storm drops to a deep muffled rumble and the hero screams one long "Nooooooooo!", echoing off the canyon walls again and again and fading with distance. No music.

@@ -49,6 +49,16 @@ These two reference images set the look of the characters:
 
 Here the blockout also sets the arms and legs. The render copies the poses closely, but the running looks stiffer. [Get the full video](samples/ninja-corridor-side-by-side.mp4?raw=true), or open the [project file](samples/ninja-corridor.blockout.json).
 
+#### Cliff push
+
+[![A blockout with a red and a blue block on the left, a villain shoving the hero off a cliff in a storm on the right](samples/cliff-push-side-by-side.gif)](samples/cliff-push-side-by-side.mp4?raw=true)
+
+One continuous 12-second shot: the camera flies in for the villain's line, back out for the shove, then over the edge to look straight down on a slow-motion fall. The people are simple blocks again; the time ramp, the timing and the camera come from the blockout, the acting, storm and sound from the prompt. [Get the full video, with sound](samples/cliff-push-side-by-side.mp4?raw=true), open the [project file](samples/cliff-push.blockout.json) in Blockout Studio, or read the [prompt](samples/cliff-push-prompt.txt).
+
+| Villain | Hero |
+| --- | --- |
+| ![The villain, grey-haired in a long black leather coat, full length and close up](samples/cliff-push-villain.jpg) | ![The hero, in a worn tan jacket and jeans, full length and close up](samples/cliff-push-hero.jpg) |
+
 #### Couple, captured from a clip
 
 [![The original clip of a couple walking, the grey blockout captured from it, and the same walk in a neon cyberpunk street](samples/couple-cyberpunk-side-by-side.gif)](samples/couple-cyberpunk-side-by-side.mp4?raw=true)
@@ -83,6 +93,8 @@ Arms and legs captured from the clip. [Get the full video](samples/bridge-runner
 
 Download [`dist/Blockout Studio.exe`](dist/Blockout%20Studio.exe) and open it. It is one self-contained file for 64-bit Windows: there is nothing to install, and it works offline. It is not code-signed, so Windows may show a warning the first time.
 
+On a Mac, download the `.dmg` for your computer from the [latest release](https://github.com/mauimauricio83/blockout-studio/releases/latest): `arm64` for Apple silicon (M1 and later), `x64` for Intel. Open it and drag Blockout Studio to Applications. It is not signed with an Apple developer account, so macOS blocks the first launch: open System Settings, Privacy & Security, and choose Open Anyway.
+
 `dist/Blockout Studio.html` is the same app as a single page for Chrome or Edge. Motion capture there also needs `mocap.js` in the same folder, which the build below makes (it is too large to keep here).
 
 ## Use it from Claude
@@ -98,6 +110,7 @@ It needs [Node.js](https://nodejs.org) 22 or later, and Blockout Studio opened o
 
 ## What it does
 
+- Several projects open at once, each in its own tab with its own undo history. A blue dot marks changes that are not saved to a file, and layers can be copied from one project to another
 - Timeline with keyframes and easing, program monitor, effect controls, and top and side 3D views
 - Posable people with 16 poses and automatic walking and running
 - Reference clip panel that follows the timeline, with markers and a see-through overlay (never exported)
@@ -113,12 +126,13 @@ Every save asks where to put the file.
 
 ## Build it
 
-Needs Node.js. The .exe also needs Windows.
+Needs Node.js. The .exe has to be built on Windows and the .dmg on a Mac.
 
 ```
 npm install
 npm run build
 npm run build:exe
+npm run build:mac
 ```
 
 Motion capture needs one download that is not in this repository: save [pose_landmarker_heavy.task](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task) (30 MB, by Google) as `vendor/mediapipe/pose_landmarker_heavy.task`. The tracker is [MediaPipe](https://github.com/google-ai-edge/mediapipe), Apache 2.0.
@@ -127,5 +141,7 @@ Motion capture needs one download that is not in this repository: save [pose_lan
 
 - `electron.zip`: Electron 33.4.11, `electron-v33.4.11-win32-x64.zip` from the [Electron releases](https://github.com/electron/electron/releases/tag/v33.4.11). The build checks its SHA-256
 - `rcedit-x64.exe` from the [rcedit releases](https://github.com/electron/rcedit/releases)
+
+`build:mac` downloads what it needs and makes a `.dmg` for the Mac it runs on; `node build-mac.mjs x64` or `arm64` chooses. [The workflow](.github/workflows/mac.yml) does the same on GitHub's Macs, starts each app there to check it, and adds both to the release when a version tag such as `v1.6.0` is pushed.
 
 `node serve.mjs` serves the built page on port 5199.
