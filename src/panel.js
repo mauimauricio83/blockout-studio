@@ -1,9 +1,11 @@
 // Effect Controls panel.
-import { S, DEFS, defsOf, visibleProps, selected, SHAPES, PALETTE, setVal, edited, emit, descendants, val } from './model.js';
+import { S, DEFS, defsOf, visibleProps, selected, SHAPES, PALETTE, setVal, edited, emit, descendants, val, outDur, addKey } from './model.js';
 import { h, numField, select, check, icon } from './dom.js';
 import { watch, keyNav, valueFields } from './controls.js';
 import { presetsFor, runPreset, POSES, setPose } from './presets.js';
 import { Stage } from './stage.js';
+import { LIBRARY } from './library.js';
+import { WALKS } from './gait.js';
 
 const po = { dur: 2, amt: 100, blend: false }, closed = new Set();
 const SETS = {
@@ -76,21 +78,24 @@ export class Panel {
       if (o.kind !== 'point') r['Transform^'] = [this.sel(l, 'aim', 'Aim', [['poi', 'Aim point'], ...this.aimList(l)]), o.aim !== 'poi' && this.opt(l, 'aimHeight', 'Aim height', { min: -20 })];
       r.Light = [this.chk(l, 'shadow', 'Cast shadows'), o.kind !== 'sun' && h('div', { class: 'hint' }, '100% fully lights a surface 4 m away.')];
     } else if (l.type === 'person') {
-      r['Pose^'] = [h('div', { class: 'pgrid three' }, Object.keys(POSES).map((k) => h('button', { onclick: () => setPose(l, k, po.blend && po.dur) }, k))),
+      const sit = (v) => { if (l.locked) return; setVal(l, 'sit', v); edited(); };
+      r['Pose^'] = o.body === 'block' ? [h('div', { class: 'pgrid' }, h('button', { onclick: () => sit(0) }, 'Stand'), h('button', { onclick: () => sit(100) }, 'Sit'))] : [h('div', { class: 'pgrid three' }, Object.keys(POSES).map((k) => h('button', { onclick: () => setPose(l, k, po.blend && po.dur) }, k))),
         h('div', { class: 'row' }, check('Move into the pose over the preset length', po.blend, (v) => { po.blend = v; })),
         h('div', { class: 'row' }, h('button', { class: 'wide', title: 'Read the movement of a person in the reference clip', onclick: () => emit('mocap', l) }, 'Capture motion from the reference clip…'))];
-      r.Object = [this.sel(l, 'body', 'Body', [['posable', 'Posable (arms and legs)'], ['block', 'Simple block']]), this.opt(l, 'height', 'Height', { min: 0.3, max: 10 }), ...this.label(l), this.chk(l, 'autoOrient', 'Face direction of travel'), o.body === 'posable' && this.chk(l, 'gait', 'Walk or run while moving'), o.body === 'posable' && o.gait && this.chk(l, 'jog', 'Always run, even when slow'), this.chk(l, 'grid', 'Grid on surface')];
+      r.Object = [this.sel(l, 'body', 'Body', [['posable', 'Posable (arms and legs)'], ['block', 'Simple block']]), this.opt(l, 'height', 'Height', { min: 0.3, max: 10 }), ...this.label(l), this.chk(l, 'autoOrient', 'Face direction of travel'), o.body === 'posable' && this.chk(l, 'gait', 'Walk or run while moving'), o.body === 'posable' && o.gait && this.sel(l, 'walk', 'Walking style', Object.entries(WALKS)), o.body === 'posable' && o.gait && this.chk(l, 'jog', 'Always run, even when slow'), this.chk(l, 'grid', 'Grid on surface')];
     } else if (l.type === 'model') {
       r.Object = [this.row('File', h('span', { class: 'fn', title: o.file }, o.file || 'Missing')), h('div', { class: 'row' }, h('span', { class: 'grow' }), h('button', { onclick: () => emit('swapmodel', l) }, 'Replace file…')),
         this.opt(l, 'fit', 'Longest side', { min: 0.01, max: 500 }), this.chk(l, 'flat', 'Plain blockout color'), ...this.label(l), this.chk(l, 'autoOrient', 'Face direction of travel'), o.flat && this.chk(l, 'grid', 'Grid on surface')];
     }
     else if (l.type === 'shape') {
-      r.Object = [this.sel(l, 'shape', 'Shape', Object.entries(SHAPES)),
+      r.Object = [this.row('Shape', select(Object.entries(SHAPES), o.shape, (v) => { const std = (k) => LIBRARY[k]?.size, was = std(o.shape); if (std(v)) o.size = [...std(v)]; else if (was) o.size = [1, 1, 1]; o.shape = v; edited(); }, 'Shape')),
+        LIBRARY[o.shape] && h('div', { class: 'row' }, h('span', { class: 'grow' }), h('button', { title: 'Set the width, height and depth back to real size', onclick: () => { o.size = [...LIBRARY[o.shape].size]; edited(); } }, 'Real size')),
         this.row('Size W H D', [0, 1, 2].map((i) => numField({ get: () => o.size[i], set: (v) => { o.size[i] = v; emit('opts'); }, done: edited, step: 0.02, dec: 2, min: 0.01, max: 200, unit: 'm', label: 'Size ' + 'WHD'[i] }, this.up))),
         this.sel(l, 'pivot', 'Pivot', [['base', 'Base (sits on floor)'], ['center', 'Center (tumbles)']]), ...this.label(l), this.chk(l, 'autoOrient', 'Face direction of travel'), this.chk(l, 'grid', 'Grid on surface')];
     } else if (l.type === 'text') { const i = h('input', { class: 'txt', value: o.text, 'aria-label': 'Text', oninput: () => { o.text = i.value; emit('opts'); }, onchange: edited }); r.Object = [this.row('Text', i), this.opt(l, 'height', 'Text height')]; } else if (l.type === 'env') {
       r['Set^'] = [this.row('Look', h('span', { class: 'chips' }, Object.entries(SETS).map(([n, [bg, fl, am, gc]]) => h('button', { onclick: () => { setVal(l, 'background', bg); setVal(l, 'floor', fl); setVal(l, 'ambient', am); o.gridColor = gc; edited(); } }, n)))),
         this.sel(l, 'set', 'Set type', [['floor', 'Endless floor'], ['wall', 'Floor and back wall'], ['room', 'Room (4 walls)'], ['none', 'Empty void']])];
+      const sp = h('div', { class: 'hint' }), sf = () => { const d = outDur(S.project); sp.textContent = Math.abs(d - S.project.duration) < 0.01 ? 'Slows or speeds up everything together: people, objects and camera.' : `Everything slows or speeds up together. ${+S.project.duration.toFixed(2)} s on the timeline plays for ${d.toFixed(1)} s.`; }; sf(); this.up.push(sf); r.Time = [sp];
       const gc = h('input', { type: 'color', value: o.gridColor, 'aria-label': 'Grid color', oninput: () => { o.gridColor = gc.value; emit('opts'); }, onchange: edited });
       r.Set = [this.row('Grid color', gc), this.opt(l, 'gridSize', 'Grid square'), o.set === 'room' && this.opt(l, 'width', 'Room width', { min: 1 }), (o.set === 'room' || o.set === 'wall') && this.opt(l, 'depth', o.set === 'wall' ? 'Wall distance ×2' : 'Room depth', { min: 1 }), (o.set === 'room' || o.set === 'wall') && this.opt(l, 'height', 'Wall height', { min: 0.5 }), this.chk(l, 'edges', 'Outline object edges')];
     }

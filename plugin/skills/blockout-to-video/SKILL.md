@@ -25,7 +25,12 @@ What works well:
 - Aim the camera at a person with `aim` and move only its `position`. Use `free` and `rotation` for whip pans.
 - Two to four camera keyframes are usually enough. `smooth` in the middle keeps the move flowing.
 - Label the things the prompt will name, in capitals: HERO, CAR, DOOR.
-- Keep the set simple. A few boxes for walls and furniture are enough.
+- Keep the set simple. A few boxes for walls and furniture are enough. Everyday objects (chair, table, car, door, sword and so on) are ready-made kinds at their real size.
+- Slow motion: put the action at normal speed and keyframe `speed` in `set`, for example 100 before, 25 during, 100 after. People, objects and camera slow down together, and the video gets longer: check the length in the result against the limit of the video model.
+- Dialogue: put every line in `lines`. It lands in the draft prompt at the right second. Act on the warnings: give a line more time, shorten it, or move the cut. When the tone matters, say it in `delivery`.
+- Seated people: `pose: "Sit"` works for simple and posed bodies. Keyframe `sit` from 0 to 100 to sit down.
+- Cuts: give each camera its own `from` and `to`. The result lists the cuts as the video will show them.
+- Mechanical, comic or stylised moves: add a `curve` such as back, bounce or expo to a keyframe. Leave it out for natural movement.
 
 ### Action with simple bodies
 
@@ -87,10 +92,4 @@ This needs the Higgsfield connector. If its tools are missing, give the user the
 3. `estimate_video_cost` with the exact settings.
 4. **Approval 3: the render.** Say which approved images go in. Give the model, length, resolution and credits, and wait for a yes. Ask again for each further paid render, unless the user already approved that many.
 5. `generate_video`, then `jobs_wait`.
-6. Compare the render with the blockout at the same moments, and with the approved characters and environment. If the camera, the positions or the look are off, say so and suggest one change, such as a simpler move or a shorter shot, before asking about another render.
-
-To compare side by side, if ffmpeg is installed:
-
-```
-ffmpeg -i blockout.mp4 -i render.mp4 -filter_complex "[0:v]fps=24,scale=960:540,setsar=1[a];[1:v]fps=24,scale=960:540,setsar=1[b];[a][b]hstack" -an side-by-side.mp4
-```
+6. Download the render and use `compare_render`: it checks the cuts and the length, and saves both side by side if you give it a path. A jump that is not in the blockout is worth telling the user about. Then compare the pictures yourself at the same moments, and with the approved characters and environment. If the camera, the positions or the look are off, say so and suggest one change, such as a simpler move or a shorter shot, before asking about another render.

@@ -74,6 +74,9 @@ const LIGHT = [
   ['Warm up', (l, t, d) => animate(l, 'color', t, d, [[0, val(l, 'color', t)], [1, '#ffb066']])], ['Cool down', (l, t, d) => animate(l, 'color', t, d, [[0, val(l, 'color', t)], [1, '#7fb2ff']])],
 ];
 const ENV = [
+  ['Slow motion', (l, t, d, k) => { const v = val(l, 'speed', t), s = Math.max(5, 100 - 75 * k); animate(l, 'speed', t, d, [[0, v], [0.12, s, 'linear'], [0.88, s, 'linear'], [1, v]]); }],
+  ['Bullet time', (l, t, d) => { const v = val(l, 'speed', t); animate(l, 'speed', t, d, [[0, v], [0.06, 8, 'linear'], [0.8, 8, 'linear'], [1, v]]); }],
+  ['Speed up', (l, t, d, k) => animate(l, 'speed', t, d, [[0, val(l, 'speed', t)], [1, Math.min(400, 200 * k)]])], ['Back to normal', (l, t, d) => animate(l, 'speed', t, d, [[0, val(l, 'speed', t)], [1, 100]])],
   ['Lights down', (l, t, d) => { animate(l, 'ambient', t, d, [[0, val(l, 'ambient', t)], [1, 8]]); animate(l, 'background', t, d, [[0, val(l, 'background', t)], [1, '#1b1d21']]); }],
   ['Lights up', (l, t, d) => { animate(l, 'ambient', t, d, [[0, 8], [1, 55]]); animate(l, 'background', t, d, [[0, '#1b1d21'], [1, '#e9eaec']]); }],
 ];
@@ -101,6 +104,7 @@ export function setPose(l, name, blend) {
   if (l.locked) return toast('This layer is locked. Unlock it in the timeline first.', true);
   const goal = (id) => POSES[name][id] ?? (POSE[id].kind === 'vec3' ? Z : 0), dur = blend ? snapT(Math.min(blend, lastT() - S.t)) : 0;
   if (blend && dur < 1.5 / S.project.fps) return toast('There is no room after the playhead. Move it earlier or make the shot longer.', true);
+  if (!blend) { if (val(l, 'sit', S.t)) setVal(l, 'sit', 0); } else if (l.props.sit.keys.length || val(l, 'sit', S.t)) animate(l, 'sit', S.t, dur, [[0, val(l, 'sit', S.t)], [1, 0]]);
   for (const id of Object.keys(POSE)) {
     const g = structuredClone(goal(id)), now = val(l, id, S.t);
     if (!blend) setVal(l, id, g); else if (l.props[id].keys.length || JSON.stringify(now) !== JSON.stringify(g)) animate(l, id, S.t, dur, [[0, structuredClone(now)], [1, g]]);

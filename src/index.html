@@ -19,7 +19,7 @@
   <button id="tcam" class="tool" aria-pressed="false" title="Camera tool (C): move the live camera from the program monitor">Camera tool</button>
   <i class="sep"></i>
   <span class="lab">Add</span>
-  <button data-add="person">Person</button><button data-add="box">Box</button><button id="mshape">Shape ▾</button><button data-add="text">Text</button><button data-add="camera">Camera</button><button id="mlight">Light ▾</button><button data-add="null" title="Invisible helper to parent or aim things at">Null</button><button id="mglb" title="Import a 3D model (.glb)">3D model…</button>
+  <button data-add="person">Person</button><button data-add="box">Box</button><button id="mshape" title="Furniture, vehicles, buildings, props and animals at real sizes">Shapes…</button><button data-add="text">Text</button><button data-add="camera">Camera</button><button id="mlight">Light ▾</button><button data-add="null" title="Invisible helper to parent or aim things at">Null</button><button id="mglb" title="Import a 3D model (.glb)">3D model…</button>
   <span class="grow"></span>
   <button id="tref" aria-pressed="false" title="Show a video clip that plays with the timeline">Reference</button>
   <button id="auto" aria-pressed="false" title="Record every change as a keyframe at the playhead">Auto-key</button>
@@ -27,6 +27,7 @@
   <button id="help" title="Controls and shortcuts (?)">Help</button>
   <button id="prompt" title="Describe this shot in words, from its keyframes">Prompt</button>
   <button id="export" class="pri" title="Export (Ctrl+M)">Export</button>
+  <input id="rfile" type="file" accept="video/*,.mp4,.mov,.webm,.mkv,.m4v" hidden>
   <input id="vfile" type="file" accept="video/*,.mp4,.mov,.webm,.mkv,.m4v" hidden>
   <input id="gfile" type="file" accept=".glb" hidden>
   <input id="file" type="file" accept=".json" multiple hidden>
@@ -44,7 +45,7 @@
   <section class="pan" id="views"><div class="vp"><h2 id="vh0">3D view</h2><div id="v0"></div></div><div class="vp"><h2 id="vh1">3D view</h2><div id="v1"></div></div></section>
 </main>
 <div class="split h" data-k="th"></div>
-<section class="pan" id="ptl"><div id="shots" role="tablist" aria-label="Shots"></div><h2>Timeline <span id="eases"></span><span class="grow"></span><button id="mark" class="eb" title="Add a marker at the playhead (M). Works while playing.">Add marker</button><button id="zout" class="eb" aria-label="Zoom timeline out">−</button><button id="zfit" class="eb">Fit</button><button id="zin" class="eb" aria-label="Zoom timeline in">+</button></h2><div id="tl"></div></section>
+<section class="pan" id="ptl"><div id="shots" role="tablist" aria-label="Shots"></div><h2>Timeline <span id="eases"></span><button id="kassist" class="eb" aria-pressed="false" title="Bounce, elastic, back and more, plus timing tools">Assistant…</button><span class="grow"></span><button id="cuthere" class="eb" title="Add a camera that takes over at the playhead">Cut here</button><button id="addline" class="eb" title="Add a line of dialogue at the playhead">Add line</button><button id="mark" class="eb" title="Add a marker at the playhead (M). Works while playing.">Add marker</button><button id="zout" class="eb" aria-label="Zoom timeline out">−</button><button id="zfit" class="eb">Fit</button><button id="zin" class="eb" aria-label="Zoom timeline in">+</button></h2><div id="tl"></div></section>
 <script>/*JS*/</script>
 </body>
 </html>

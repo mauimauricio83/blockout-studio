@@ -1,5 +1,5 @@
 // Reference clip: a guide video that follows the timeline. It is never part of an export.
-import { S, refAt, refEnd, edited, emit, clamp, commit } from './model.js';
+import { S, refAt, refEnd, edited, emit, clamp, commit, speedAt } from './model.js';
 import { h, icon, numField, check, toast } from './dom.js';
 import { putAsset, getAsset } from './assets.js';
 
@@ -70,7 +70,7 @@ export class Reference {
     const v = this.video, r = this.clip; if (!v || !r || this.missing) return;
     const t = refAt(r, S.t, S.project.duration); this.live = t != null; if (this.off) { this.off.hidden = this.live; v.style.opacity = this.live ? 1 : 0.15; }
     if (S.playing && this.live) {
-      v.muted = !r.sound; v.playbackRate = clamp(r.speed, 0.1, 4);
+      v.muted = !r.sound; v.playbackRate = clamp((r.speed * speedAt(S.project, S.t)) / 100, 0.0625, 8);
       if (v.paused) { this.busy = false; if (Math.abs(v.currentTime - t) > 0.03) v.currentTime = t; v.play().catch(() => {}); } else if (Math.abs(v.currentTime - t) > 0.12) v.currentTime = t;
     } else { if (!v.paused) { v.pause(); this.busy = false; } if (this.live) this.seek(t + 0.001); }
   }

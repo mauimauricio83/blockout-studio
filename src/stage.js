@@ -1,7 +1,9 @@
 // Three.js scene built from the project; evaluates every layer at a time and renders to 2D canvases.
 import * as THREE from 'three';
-import { val, isLive, activeCamera, isLayerAim, layerById, evalProp, lastT, S } from './model.js';
+import { val, isLive, activeCamera, isLayerAim, layerById, evalProp, lastT, sceneTime, outTime, S } from './model.js';
 import { modelFor, copyModel } from './models3d.js';
+import { LIBRARY } from './library.js';
+import { track, solveLeg, BODY } from './gait.js';
 
 const V3 = THREE.Vector3, D = Math.PI / 180;
 const GRID = /* glsl */`
@@ -59,6 +61,25 @@ function stairsGeo(w, h, d) {
   pts.push(new THREE.Vector2(d / 2, 0));
   return new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: w, bevelEnabled: false }).translate(0, -h / 2, -w / 2).rotateY(Math.PI / 2);
 }
+// Library objects: every part scaled with the object, so a stretched table keeps its shape.
+function partGeo(k, w, h, d) {
+  if (k === 's') return new THREE.SphereGeometry(0.5, 24, 14).scale(w, h, d);
+  if (k === 'c') return new THREE.CylinderGeometry(0.5, 0.5, 1, 24).scale(w, h, d);
+  if (k === 'k') return new THREE.ConeGeometry(0.5, 1, 24).scale(w, h, d);
+  if (k === 'x') return new THREE.CylinderGeometry(0.5, 0.5, 1, 24).rotateZ(Math.PI / 2).scale(w, h, d);
+  if (k === 'z') return new THREE.CylinderGeometry(0.5, 0.5, 1, 24).rotateX(Math.PI / 2).scale(w, h, d);
+  if (k === 'o') { const r = h / 2, t = w / 2; return new THREE.TorusGeometry(r - t, t, 8, 28).rotateY(Math.PI / 2).scale(1, 1, d / h); }
+  if (k === 'r') return new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(-w / 2, -h / 2), new THREE.Vector2(w / 2, -h / 2), new THREE.Vector2(0, h / 2)]), { depth: d, bevelEnabled: false }).translate(0, 0, -d / 2);
+  if (k === 'a') { const s = new THREE.Shape(), r = w * 0.35, y = Math.max(-h / 2, h / 2 - w * 0.15 - r); s.moveTo(-w / 2, -h / 2); s.lineTo(-r, -h / 2); s.lineTo(-r, y); s.absarc(0, y, r, Math.PI, 0, true); s.lineTo(r, -h / 2); s.lineTo(w / 2, -h / 2); s.lineTo(w / 2, h / 2); s.lineTo(-w / 2, h / 2); return new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false, curveSegments: 20 }).translate(0, 0, -d / 2); }
+  return new THREE.BoxGeometry(w, h, d);
+}
+function libraryParts(kind, [w, h, d]) {
+  const { size, parts } = LIBRARY[kind], q = [w / size[0], h / size[1], d / size[2]];
+  return parts.map(([k, x, y, z, pw, ph, pd, tint = 1, rx = 0, ry = 0, rz = 0]) => {
+    const g = partGeo(k, pw, ph, pd); if (rx) g.rotateX(rx * D); if (rz) g.rotateZ(rz * D); if (ry) g.rotateY(ry * D);
+    g.translate(x, y - size[1] / 2, z).scale(...q); return [g, tint];
+  });
+}
 function shapeGeo(kind, [w, h, d]) {
   if (kind === 'sphere') return new THREE.SphereGeometry(0.5, 40, 24).scale(w, h, d);
   if (kind === 'cylinder') return new THREE.CylinderGeometry(0.5, 0.5, 1, 40).scale(w, h, d);
@@ -83,6 +104,8 @@ const depthMats = [THREE.FrontSide, THREE.BackSide, THREE.DoubleSide].map((side)
 });
 const BLACK = new THREE.Color(0);
 
+const sits = (l) => l.props.sit.keys.length > 0 || l.props.sit.v > 0; // a block only gets knees when it needs them
+
 export class Stage {
   constructor() {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -105,7 +128,7 @@ export class Stage {
   }
 
   // ---- building ----
-  sig(l) { return JSON.stringify([l.type, l.opts.shape, l.opts.size, l.opts.pivot, l.opts.height, l.opts.label, l.opts.labelMode, l.opts.labelSize, l.opts.text, l.opts.kind, l.opts.grid, l.opts.body, l.opts.asset, l.opts.fit, l.opts.flat, l.type === 'model' && modelFor(l.opts.asset).state, this.edges]); }
+  sig(l) { return JSON.stringify([l.type, l.opts.shape, l.opts.size, l.opts.pivot, l.opts.height, l.opts.label, l.opts.labelMode, l.opts.labelSize, l.opts.text, l.opts.kind, l.opts.grid, l.opts.body, l.opts.asset, l.opts.fit, l.opts.flat, l.type === 'person' && l.opts.body === 'block' && sits(l), l.type === 'model' && modelFor(l.opts.asset).state, this.edges]); }
   sync() {
     const p = S.project, env = p.layers.find((l) => l.type === 'env');
     this.edges = env.opts.edges;
@@ -186,7 +209,7 @@ export class Stage {
     const o = l.opts, ls = (o.labelSize || 100) / 100;
     if (l.type === 'person' && o.body === 'posable') {
       // Jointed figure. The hips drop or rise so the lowest point of the pose always rests on the floor.
-      const H = o.height, thigh = H * 0.245, shin = H * 0.255, up = H * 0.165, low = H * 0.175, tw = H * 0.22, th = H * 0.33, td = H * 0.13, hd = H * 0.15, lim = H * 0.075;
+      const H = o.height, thigh = H * BODY.thigh, shin = H * (BODY.shin + BODY.ankle), up = H * 0.165, low = H * 0.175, tw = H * 0.22, th = H * 0.33, td = H * 0.13, hd = H * 0.15, lim = H * 0.075;
       const group = (parent, x, y, z = 0, order = 'XZY') => { const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.order = order; parent.add(g); return g; };
       const box = (w, h, d, y, parent, tint, z = 0) => solid(new THREE.BoxGeometry(w, h, d).translate(0, y, z), parent, tint);
       const hips = group(body, 0, thigh + shin), torso = group(hips, 0, 0, 0, 'YXZ'), j = { hips, torso };
@@ -197,7 +220,7 @@ export class Stage {
         const a = j['arm' + k] = group(torso, sx * (tw / 2 + lim * 0.42), th - lim * 0.45); box(lim * 0.8, up, lim * 0.85, -up / 2 + lim * 0.3, a, 0.86);
         const e = j['elbow' + k] = group(a, 0, -up + lim * 0.3); box(lim * 0.72, low, lim * 0.75, -low / 2, e, 1.05);
         const g = j['leg' + k] = group(hips, sx * tw * 0.26, 0); box(lim * 1.15, thigh, lim * 1.25, -thigh / 2, g, 0.82);
-        const c = j['knee' + k] = group(g, 0, -thigh); box(lim, shin, lim * 1.05, -shin / 2, c, 0.74); box(lim * 1.05, lim * 0.6, lim * 1.2, -shin + lim * 0.3, c, 0.6, lim * 0.95);
+        const c = j['knee' + k] = group(g, 0, -thigh); const sh = H * BODY.shin, f = j['ankle' + k] = group(c, 0, -sh); box(lim, sh, lim * 1.05, -sh / 2, c, 0.74); box(lim * 1.05, lim * 0.6, lim * 2.1, -lim * 0.3, f, 0.6, lim * 0.5);
       }
       n.joints = j; n.dims = { thigh, shin, lim }; n.height = H;
       if (o.label && o.labelMode === 'surface') decal(o.label, tw * 0.92, th * 0.5, [(x) => { x.position.set(0, th * 0.6, td / 2 + 0.003); x.userData.parent = torso; }, (x) => { x.position.set(0, th * 0.6, -td / 2 - 0.003); x.rotation.y = Math.PI; x.userData.parent = torso; }], ls);
@@ -216,16 +239,20 @@ export class Stage {
       }
     } else if (l.type === 'person') {
       const H = o.height, bw = H * 0.27, bd = H * 0.15, bh = H * 0.82, hd = H * 0.15;
-      solid(new THREE.BoxGeometry(bw, bh, bd).translate(0, bh / 2, 0));
-      n.head = new THREE.Group(); n.head.position.y = bh + H * 0.015; n.head.rotation.order = 'YXZ'; body.add(n.head);
+      let base = body, off = 0;
+      if (sits(l)) { // three blocks in place of one: body, thighs, shins
+        const shin = H * 0.3, thigh = H * 0.22, td = H * 0.12, hip = new THREE.Group(), leg = new THREE.Group(), knee = new THREE.Group(); off = shin + thigh; hip.position.y = off; body.add(hip); hip.add(leg); knee.position.y = -thigh; leg.add(knee); base = hip;
+        solid(new THREE.BoxGeometry(bw, bh - off, bd).translate(0, (bh - off) / 2, 0), hip); solid(new THREE.BoxGeometry(bw * 0.94, thigh, td).translate(0, -thigh / 2, 0), leg, 0.86); solid(new THREE.BoxGeometry(bw * 0.88, shin, td * 0.9).translate(0, -shin / 2, 0), knee, 0.76); n.sit = { hip, leg, knee, thigh, shin };
+      } else solid(new THREE.BoxGeometry(bw, bh, bd).translate(0, bh / 2, 0));
+      n.head = new THREE.Group(); n.head.position.y = bh + H * 0.015 - off; n.head.rotation.order = 'YXZ'; base.add(n.head);
       solid(new THREE.BoxGeometry(hd, hd, hd).translate(0, hd / 2, 0), n.head, 1.12);
       solid(new THREE.BoxGeometry(hd * 0.26, hd * 0.26, hd * 0.3).translate(0, hd * 0.45, hd * 0.65), n.head, 0.7);
       n.height = H;
-      if (o.label && o.labelMode === 'surface') decal(o.label, bw * 0.9, bh * 0.25, [(x) => x.position.set(0, bh * 0.78, bd / 2 + 0.003), (x) => { x.position.set(0, bh * 0.78, -bd / 2 - 0.003); x.rotation.y = Math.PI; }], ls);
+      if (o.label && o.labelMode === 'surface') decal(o.label, bw * 0.9, bh * 0.25, [(x) => { x.position.set(0, bh * 0.78 - off, bd / 2 + 0.003); x.userData.parent = base; }, (x) => { x.position.set(0, bh * 0.78 - off, -bd / 2 - 0.003); x.rotation.y = Math.PI; x.userData.parent = base; }], ls);
       if (o.label && o.labelMode === 'float') pill(o.label, H, ls);
     } else if (l.type === 'shape') {
       const [w, h, d] = o.size, y0 = o.pivot === 'center' ? 0 : h / 2;
-      solid(shapeGeo(o.shape, o.size).translate(0, y0, 0));
+      if (LIBRARY[o.shape]) for (const [g, tint] of libraryParts(o.shape, o.size)) solid(g.translate(0, y0, 0), body, tint); else solid(shapeGeo(o.shape, o.size).translate(0, y0, 0));
       n.height = o.pivot === 'center' ? 0 : h;
       if (o.label && o.labelMode === 'surface' && (o.shape === 'box' || o.shape === 'card')) {
         const e = 0.004, k = 0.8;
@@ -267,6 +294,7 @@ export class Stage {
       n.root.scale.set(...s.map((x) => (Math.abs(x) < 0.01 ? 0.0001 : x / 100)));
       if (n.head) n.head.rotation.set(val(l, 'headTilt', t) * D, val(l, 'headTurn', t) * D, 0);
       if (n.joints) this.pose(l, n, t);
+      if (n.sit) { const a = (val(l, 'sit', t) / 100) * 84 * D, q = n.sit; q.leg.rotation.x = -a; q.knee.rotation.x = a; q.hip.position.y = q.shin + q.thigh * Math.cos(a); }
       if (n.mats.length || n.own.length) {
         const c = new THREE.Color(val(l, 'color', t)), op = val(l, 'opacity', t) / 100;
         const lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
@@ -307,40 +335,43 @@ export class Stage {
     }
     this.scene.updateMatrixWorld(true);
   }
-  // Joint angles, plus the automatic walk or run cycle while the figure travels.
+  // Joint angles, plus the automatic walk or run while the figure travels.
   pose(l, n, t) {
-    const j = n.joints, v = (id) => val(l, id, t), w = l.opts.gait ? this.stride(l, t) : null, sw = w ? Math.sin(w.phase) : 0, run = w ? w.run : 0, amp = w ? w.amp : 0;
-    const T = v('torso'); j.torso.rotation.set((T[0] + run * amp * 12) * D, T[1] * D, -T[2] * D);
-    const { thigh, shin, lim } = n.dims; let low = -lim * 0.6;
-    for (const [k, sx] of [['L', 1], ['R', -1]]) {
-      const s = sw * sx, A = v('arm' + k), G = v('leg' + k), sit = Math.min(1, Math.abs(G[0]) / 60);
-      const free = Math.max(0, 1 - Math.abs(A[0]) / 50 - Math.abs(A[1]) / 60);
-      j['arm' + k].rotation.set(-(A[0] - s * amp * (24 + 26 * run) * free) * D, A[2] * sx * D, A[1] * sx * D);
-      j['elbow' + k].rotation.x = -(v('elbow' + k) + amp * (10 + 75 * run) * free) * D;
-      const swing = G[0] + s * amp * (25 + 20 * run) * (1 - sit), lift = Math.max(0, Math.cos(w ? w.phase + (sx < 0 ? Math.PI : 0) : 0)), knee = v('knee' + k) + (w ? amp * (6 + lift * (38 + 50 * run)) * (1 - sit) : 0);
-      j['leg' + k].rotation.set(-swing * D, G[2] * sx * D, G[1] * sx * D); j['knee' + k].rotation.x = knee * D;
-      const c = Math.cos(G[1] * D), ky = -thigh * Math.cos(swing * D) * c, an = (knee - swing) * D, fy = ky - (shin * Math.cos(an) + Math.max(lim * 1.55 * Math.sin(an), -lim * 0.55 * Math.sin(an))) * c; // toe or heel, whichever is lower
-      low = Math.min(low, ky - lim * 0.55, fy);
-    }
-    j.hips.position.y = -low;
+    const j = n.joints, v = (id) => val(l, id, t), H = n.height, w = l.opts.gait ? this.stride(l, t) : null, T = v('torso'), sides = [['L', 1], ['R', -1]], { lim } = n.dims, seat = v('sit') / 100;
+    const rest = sides.map(([k]) => Math.min(1, (Math.abs(v('leg' + k)[0]) + seat * 90) / 60)), m = w ? w.amp * (1 - Math.max(...rest)) : 0, st = w?.style, run = w ? w.run : 0, on = w ? w.amp : 0;
+    const hy = w ? w.yaw * m * D : 0, hz = w ? w.list * m * D : 0; j.hips.rotation.set(0, hy, hz); j.hips.position.x = w ? w.x * m : 0;
+    j.torso.rotation.set((T[0] + on * (run * 9 + (st?.lean || 0) + Math.min(4, (w?.speed || 0) * 4) * (1 - run))) * D, T[1] * D - hy * 1.8, -T[2] * D - hz * 1.15);
+    if (n.head && w) { n.head.rotation.y += hy * 0.8; n.head.rotation.x += on * (st.head - run * 6) * D; }
+    let low = Infinity;
+    sides.forEach(([k, sx], i) => {
+      const A = v('arm' + k), G = v('leg' + k), K = v('knee' + k) + seat * 88, free = Math.max(0, 1 - Math.abs(A[0]) / 50 - Math.abs(A[1]) / 60) * on;
+      const beat = w ? w.beat * sx : 0, reach = w ? (run * 32 + (1 - run) * Math.min(20, 8 + 26 * w.speed)) * st.arm : 0; // each arm swings with the opposite leg
+      j['arm' + k].rotation.set(-(A[0] + seat * 28 + free * (beat * reach - run * 14 + (1 - run) * 2)) * D, A[2] * sx * D, (A[1] + free * 3) * sx * D);
+      j['elbow' + k].rotation.x = -Math.max(0, v('elbow' + k) + seat * 45 + free * (run * 82 + (1 - run) * 14 + st?.elbow + beat * (6 + run * 14) || 0)) * D;
+      let g = null;
+      if (w && m > 0) { // the hip joint moves with the pelvis; the ankle stays where the step puts it
+        const f = w.feet[i], jx = sx * H * BODY.hip, c = Math.cos(hz), s = Math.sin(hz), cy = Math.cos(hy), sy = Math.sin(hy), dx = f.pos[0] - w.x, dy = f.pos[1] - w.y, x = dx * c + dy * s, y = -dx * s + dy * c;
+        g = solveLeg([x * cy - f.pos[2] * sy - jx, y, x * sy + f.pos[2] * cy], H); g.foot = -f.pitch - g.knee + g.swing;
+      }
+      const swing = G[0] + seat * 88 + (g ? g.swing * m : 0), out = G[1] * sx + (g ? g.out * m : 0), knee = K + (g ? g.knee * m : 0), foot = g ? g.foot * m : 0;
+      j['leg' + k].rotation.set(-swing * D, G[2] * sx * D, out * D); j['knee' + k].rotation.x = knee * D; j['ankle' + k].rotation.x = foot * D;
+      const co = Math.cos(out * D), ky = -H * BODY.thigh * Math.cos(swing * D) * co, an = (knee - swing) * D, fa = an + foot * D;
+      const sole = ky - (H * BODY.shin * Math.cos(an) + lim * 0.6 * Math.cos(fa) + Math.max(lim * 1.55 * Math.sin(fa), -lim * 0.55 * Math.sin(fa))) * co; // toe or heel, whichever is lower
+      low = Math.min(low, (ky - lim * 0.55) * (1 - m) + sole * m, sole);
+    });
+    low = Math.min(low, m > 0.99 ? Infinity : -lim * 0.6);
+    j.hips.position.y = m > 0 ? Math.max(-low * (1 - m) + w.y * m, m < 0.98 ? -low : 0) : -low;
   }
-  // Distance walked so far, turned into a step phase. Sampled once per set of position keys.
+  // Steps for the whole path, worked out once per set of position keys.
   stride(l, t) {
     const pr = l.props.position; if (pr.keys.length < 2) return null;
-    const key = JSON.stringify([pr.keys, l.opts.height, l.opts.autoOrient, l.props.rotation]), h = 1 / 30, a = pr.keys[0].t, b = pr.keys[pr.keys.length - 1].t;
+    const o = l.opts, a = pr.keys[0].t, b = pr.keys[pr.keys.length - 1].t, open = [a <= l.in + 0.02, b >= lastT() - 0.02 || (l.out != null && b >= l.out - 0.05)], key = JSON.stringify([pr.keys, o.height, o.autoOrient, o.jog, o.walk, open, l.props.rotation]);
     let c = (this.steps ||= new Map()).get(l.id);
     if (c?.key !== key) {
-      const N = Math.min(40000, Math.ceil((b - a) / h)), ph = new Float32Array(N + 1), sp = new Float32Array(N + 1), H = l.opts.height / 1.75; let p = evalProp(pr, a, 'vec3');
-      for (let i = 1; i <= N; i++) {
-        const x = Math.min(b, a + i * h), q = evalProp(pr, x, 'vec3'), dx = q[0] - p[0], dz = q[2] - p[2], d = Math.hypot(dx, dz), v = d / h;
-        let back = 1; if (!l.opts.autoOrient && d > 1e-5) { const r = evalProp(l.props.rotation, x, 'vec3')[1] * D; back = dx * Math.sin(r) + dz * Math.cos(r) < -0.3 * d ? -1 : 1; }
-        ph[i] = ph[i - 1] + (back * d * 2 * Math.PI) / ((1.3 + Math.min(1.5, Math.max(0, v - 1.4) * 0.5)) * H); sp[i] = v; p = q;
-      }
-      c = { key, a, b, ph, sp, N }; this.steps.set(l.id, c);
+      let seed = 0; for (const x of l.id) seed = (seed * 31 + x.charCodeAt(0)) % 997;
+      c = { key, a, b, ...track((x) => evalProp(pr, x, 'vec3'), (x) => evalProp(l.props.rotation, x, 'vec3')[1] * D, a - (open[0] ? 0 : 0.4), b + (open[1] ? 0 : 0.4), { height: o.height, jog: o.jog, auto: o.autoOrient, style: o.walk, open, seed: seed / 997 }) }; this.steps.set(l.id, c);
     }
-    if (t <= a || t >= b || !c.N) return null;
-    const f = Math.min(c.N, (t - a) / h), i = Math.min(c.N - 1, Math.floor(f)), k = f - i, mix = (A) => A[i] + (A[i + 1] - A[i]) * k, v = c.sp[Math.max(1, i)] * (1 - k) + c.sp[i + 1] * k;
-    return { phase: mix(c.ph), amp: Math.min(1, v / 0.9), run: Math.min(1, Math.max(l.opts.jog ? 0.75 * Math.min(1, v / 1.2) : 0, (v - 2) / 1.6)) };
+    return (t < a - 0.4 && !open[0]) || (t > b + 0.4 && !open[1]) ? null : c.at(t);
   }
   target(l, t) {
     if (l.type === 'light' && l.opts.kind === 'point') return null;
@@ -387,6 +418,19 @@ export class Stage {
   lens(c, mm) { c.fov = Stage.vfov(mm, c.aspect); c.updateProjectionMatrix(); }
   static vfov(mm, aspect) { const h = aspect >= 1 ? 36 / aspect : 36; return (2 * Math.atan(h / 2 / mm)) / D; }
 
+  // A small picture of one shape, for the library.
+  thumb(kind, w, h) {
+    const o = LIBRARY[kind]?.size || { box: [1, 1, 1], card: [1.6, 1, 0.05], ramp: [1, 0.7, 1.3], stairs: [1, 0.9, 1.3] }[kind] || [1, 1.1, 1], scene = new THREE.Scene(), g = new THREE.Group(), made = [];
+    for (const [geo, tint] of LIBRARY[kind] ? libraryParts(kind, o) : [[shapeGeo(kind, o), 1]]) {
+      const m = new THREE.MeshLambertMaterial({ color: new THREE.Color('#b9bec6').multiplyScalar(tint), polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }), e = new THREE.EdgesGeometry(geo, 30), lm = new THREE.LineBasicMaterial({ color: '#1c1f24' });
+      g.add(new THREE.Mesh(geo, m), new THREE.LineSegments(e, lm)); made.push(geo, m, e, lm);
+    }
+    const sun = new THREE.DirectionalLight('#fff', 2.2); sun.position.set(3, 5, 4); scene.add(g, sun, new THREE.AmbientLight('#fff', 1.6));
+    const r = Math.hypot(...o) / 2, cam = new THREE.PerspectiveCamera(24, w / h, r * 0.1, r * 30); cam.position.set(0.62, 0.42, 1).setLength((r / Math.sin(12 * D)) * 0.96); cam.lookAt(0, 0, 0);
+    const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2; this.ensure(w * 2, h * 2); const R = this.renderer; R.setViewport(0, 0, w * 2, h * 2); R.setScissor(0, 0, w * 2, h * 2); R.setClearColor(0, 0); R.render(scene, cam);
+    c.getContext('2d').drawImage(R.domElement, 0, this.size[1] - h * 2, w * 2, h * 2, 0, 0, w * 2, h * 2); made.forEach((x) => x.dispose()); return c.toDataURL();
+  }
+
   // ---- rendering ----
   ensure(w, h) { if (w > this.size[0] || h > this.size[1]) { this.size = [Math.max(w, this.size[0]), Math.max(h, this.size[1])]; this.renderer.setSize(...this.size, false); } }
   draw(camera, w, h, ctx, dx, dy, dw, dh, mode = 'final', pass = 'full') {
@@ -429,7 +473,7 @@ export class Stage {
   autoDepth(from = 0, to = lastT()) {
     let lo = Infinity, hi = 0; const b = new THREE.Box3(), v = new V3(), f = new THREE.Frustum(), N = 24;
     for (let i = 0; i <= N; i++) {
-      const t = from + ((to - from) * i) / N; this.apply(t); this.programCamera(t); const c = this.cam;
+      const p = S.project, t = sceneTime(p, outTime(p, from) + ((outTime(p, to) - outTime(p, from)) * i) / N); this.apply(t); this.programCamera(t); const c = this.cam;
       f.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse));
       for (const n of this.nodes.values()) {
         if (n.light || n.type === 'camera' || n.type === 'null' || n.type === 'text' || !n.body.visible) continue;

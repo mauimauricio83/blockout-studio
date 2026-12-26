@@ -1,6 +1,6 @@
 // Turns the keyframes of the open shot into plain-language direction for a video model.
 import * as THREE from 'three';
-import { S, val, isLive, activeCamera, layerById, isLayerAim, lastT } from './model.js';
+import { S, val, isLive, activeCamera, layerById, isLayerAim, lastT, outTime, speedAt } from './model.js';
 
 const D = 180 / Math.PI, V3 = THREE.Vector3, join = (a) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]);
 const wrap = (a) => ((((a + 180) % 360) + 360) % 360) - 180, cap = (s) => s[0].toUpperCase() + s.slice(1);
@@ -46,6 +46,7 @@ function framing(stage, t) {
   const s = best.size; return `${s > 2.6 ? 'Close-up' : s > 1.25 ? 'Medium shot' : s > 0.6 ? 'Full shot' : 'Wide shot'} of ${best.l.name}`;
 }
 const posture = (l, t) => {
+  if (l.type === 'person' && val(l, 'sit', t) > 50) return 'sitting'; if (l.type === 'person' && l.opts.body !== 'posable' && (l.props.sit.keys.length || val(l, 'sit', t))) return 'standing';
   if (l.type !== 'person' || l.opts.body !== 'posable') return null; const v = (id) => val(l, id, t), a = v('legL'), b = v('legR'), k = (v('kneeL') + v('kneeR')) / 2, s = (a[0] + b[0]) / 2;
   if (s > 60 && k > 110) return 'crouching'; if (s > 60 && k > 45) return 'sitting'; if (s > 60) return 'sitting on the floor'; if ((k > 60 && Math.max(a[0], b[0]) > 60) || (k > 70 && s < 20)) return 'kneeling'; if (v('torso')[0] > 40) return 'bending forward'; return 'standing';
 };
@@ -73,11 +74,15 @@ function subject(stage, l, t0, t1) {
 export function describe(stage) {
   const p = S.project, end = lastT(), segs = [], step = 1 / p.fps, was = S.t; let id = null;
   for (let i = 0, n = Math.round(end * p.fps); i <= n; i++) { const c = activeCamera(p, i * step)?.id || null; if (c !== id || !segs.length) { segs.push([i * step, i * step]); id = c; } segs[segs.length - 1][1] = i * step; }
+  const o = (t) => outTime(p, t), said = new Set(), slow = [];
+  for (let i = 0, n = Math.round(end * p.fps); i <= n; i++) { const v = speedAt(p, i * step), kind = v < 75 ? 'slow' : v > 135 ? 'fast' : '', q = slow[slow.length - 1]; if (!kind) continue; if (q && q.kind === kind && i * step - q.b < step * 1.5) { q.b = i * step; q.v = kind === 'slow' ? Math.min(q.v, v) : Math.max(q.v, v); } else slow.push({ kind, a: i * step, b: i * step, v }); }
+  const pace = slow.filter((q) => o(q.b) - o(q.a) > 0.15).map((q) => `${q.a < step && q.b > end - step ? 'The whole shot plays' : `From ${secs(o(q.a))} to ${secs(o(q.b + step))} everything plays`} in ${q.kind === 'slow' ? `${q.v < 15 ? 'extreme ' : ''}slow motion` : 'fast motion'}, about ${Math.round(q.v / 5) * 5 || 5}% of normal speed.`).join(' ');
   const text = segs.map(([a, b], i) => {
-    const cam = cameraMove(stage, a, b); if (!cam) return null; const head = segs.length > 1 ? `Cut ${i + 1} (${secs(a)} to ${secs(b + step)}): ` : '';
+    const cam = cameraMove(stage, a, b); if (!cam) return null; const head = segs.length > 1 ? `Cut ${i + 1} (${secs(o(a))} to ${secs(o(b + step))}): ` : '';
     const acts = p.layers.filter((l) => ['person', 'shape', 'model'].includes(l.type) && (isLive(l, p, a) || isLive(l, p, b))).map((l) => subject(stage, l, Math.max(a, l.in), Math.min(b, l.out ?? b))).filter(Boolean);
-    return `${head}${framing(stage, a)}. ${acts.join(' ')} Camera: ${cam}`.replace(/\s+/g, ' ');
+    const talk = (p.lines || []).filter((x) => !said.has(x) && x.text && x.t >= a - 1e-6 && x.t < b + step - 1e-6).map((x) => { said.add(x); return `At ${secs(o(x.t))}, ${x.who || 'someone'} ${/voice-?over/i.test(x.who) ? 'says off screen' : 'says'}${x.how ? `, ${x.how}` : ''}: "${x.text.replace(/"/g, "'")}"`; });
+    return `${head}${framing(stage, a)}. ${acts.join(' ')} ${talk.join(' ')} Camera: ${cam}`.replace(/\s+/g, ' ');
   }).filter(Boolean);
   const env = p.layers.find((l) => l.type === 'env'), am = [val(env, 'ambient', 0), val(env, 'ambient', end)], light = am[1] < am[0] - 20 ? 'The lights dim during the shot.' : am[1] > am[0] + 20 ? 'The lights come up during the shot.' : '';
-  stage.apply(was); return [...text, light].filter(Boolean).join('\n\n') || 'Add a camera to describe this shot.';
+  stage.apply(was); return [...text, pace, light].filter(Boolean).join('\n\n') || 'Add a camera to describe this shot.';
 }

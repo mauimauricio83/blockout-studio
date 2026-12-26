@@ -11,6 +11,23 @@ A 3D motion blockout maker for directing video models such as Seedance and Wan. 
 | [![The capture window follows a runner, with a blue skeleton over the body and yellow points on the background](screenshots/capture.png)](screenshots/capture.png) | [![A captured bridge: two blocky runners, one blue and one orange, beside a railing, with the original clip in the reference panel](screenshots/scenery.png)](screenshots/scenery.png) |
 | Reading a runner and the camera move from a reference clip. Blue is the body, yellow the fixed points in the background. | The same kind of clip turned into a blockout: people, camera and railing, all read from the video in the panel on the left. |
 
+## Download
+
+| Computer | Installer | Size |
+| --- | --- | --- |
+| **Windows** (64-bit) | [**Blockout Studio.exe**](https://github.com/mauimauricio83/blockout-studio/raw/main/dist/Blockout%20Studio.exe) | 141 MB |
+| **Mac with Apple silicon** (M1 and later) | [**Blockout-Studio-mac-arm64.dmg**](https://github.com/mauimauricio83/blockout-studio/releases/latest/download/Blockout-Studio-mac-arm64.dmg) | 148 MB |
+| **Mac with Intel** | [**Blockout-Studio-mac-x64.dmg**](https://github.com/mauimauricio83/blockout-studio/releases/latest/download/Blockout-Studio-mac-x64.dmg) | 155 MB |
+
+It works offline. The apps are not code-signed, so the first launch needs one extra step:
+
+- **Windows:** there is nothing to install, just open the file. If Windows shows a warning, choose More info, then Run anyway.
+- **Mac:** drag the app to Applications and open it once. Then open System Settings, Privacy & Security, and choose Open Anyway.
+
+There is also a [single web page](dist/Blockout%20Studio.html) for Chrome and Edge, without motion capture: download it with the button at the top right of its page, then open it.
+
+**New here? Read the [manual](MANUAL.md).** It starts with a first shot in ten minutes.
+
 ## Samples
 
 The previews have no sound.
@@ -99,14 +116,6 @@ Two people captured one after the other in the same space, arms and legs off. [G
 
 Arms and legs captured from the clip. [Get the full video](samples/bridge-runners-limbs-side-by-side.mp4?raw=true)
 
-## Run it
-
-Download [`dist/Blockout Studio.exe`](dist/Blockout%20Studio.exe) and open it. It is one self-contained file for 64-bit Windows: there is nothing to install, and it works offline. It is not code-signed, so Windows may show a warning the first time.
-
-On a Mac, download the `.dmg` for your computer from the [latest release](https://github.com/mauimauricio83/blockout-studio/releases/latest): `arm64` for Apple silicon (M1 and later), `x64` for Intel. Open it and drag Blockout Studio to Applications. It is not signed with an Apple developer account, so macOS blocks the first launch: open System Settings, Privacy & Security, and choose Open Anyway.
-
-`dist/Blockout Studio.html` is the same app as a single page for Chrome or Edge. Motion capture there also needs `mocap.js` in the same folder, which the build below makes (it is too large to keep here).
-
 ## Use it from Claude
 
 [`plugin/`](plugin) connects Blockout Studio to Claude Code on Windows. Claude can build a scene from a description, look at frames of it, capture motion from a clip and export the video, then take it on to Seedance, Wan or another model through the Higgsfield connector. You approve the blockout, the characters and the environment or starting frame along the way, or bring your own pictures. It asks before each paid render.
@@ -122,7 +131,13 @@ It needs [Node.js](https://nodejs.org) 22 or later, and Blockout Studio opened o
 
 - Several projects open at once, each in its own tab with its own undo history. A blue dot marks changes that are not saved to a file, and layers can be copied from one project to another
 - Timeline with keyframes and easing, program monitor, effect controls, and top and side 3D views
-- Posable people with 16 poses and automatic walking and running
+- Posable people with 16 poses, and automatic walking and running that follows measured human movement: steps change with speed, planted feet stay put, and there are six walking styles. Simple block people can stand and sit
+- Shape library with 42 everyday objects at real size: furniture, vehicles, buildings, props and animals
+- Several cameras in one shot, with a row that shows the cuts and lets you drag them
+- Scene speed: one curve that slows or speeds up people, objects and camera together
+- Dialogue lines on the timeline. They go into the prompt, with a warning when a line does not fit its time or crosses a cut
+- Keyframe assistant with ten curves such as bounce, elastic and back, plus tools to reverse, space, stretch and stagger keyframes
+- Comparison with a finished render: finds its cuts, flags those that do not match, and saves both side by side
 - Reference clip panel that follows the timeline, with markers and a see-through overlay (never exported)
 - Motion capture from the reference clip: reads one person at a time (click the one you want if there are several) and writes editable keyframes for the path across the floor, the direction they face, the lean of the body and the head. Arms and legs use the built-in walk by default; tick "Track arms and legs too" to read them from the clip, which can be jittery. Running is recognised from the bend of the knees and arms, also in slow motion. Several people from one clip share the same space. Works best with the full body in view. Jumps, fingers and faces are not captured, and the path is an estimate
 - Camera tracking from the reference clip: follows fixed points in the background, works out the lens, and copies the camera's pan, tilt and travel to the shot camera, smoothed or with its handheld shake. Use it with a person or on its own. It needs some fixed detail in the background, a single shot without cuts, and a lens that does not zoom. Its size in metres is an estimate
@@ -155,3 +170,9 @@ Motion capture needs one download that is not in this repository: save [pose_lan
 `build:mac` downloads what it needs and makes a `.dmg` for the Mac it runs on; `node build-mac.mjs x64` or `arm64` chooses. [The workflow](.github/workflows/mac.yml) does the same on GitHub's Macs, starts each app there to check it, and adds both to the release when a version tag such as `v1.6.0` is pushed.
 
 `node serve.mjs` serves the built page on port 5199.
+
+## Credits
+
+- Walking is based on data from Fukuchi, Fukuchi and Duarte, [A public dataset of overground and treadmill walking kinematics and kinetics in healthy individuals](https://doi.org/10.7717/peerj.4640), PeerJ, 2018 (CC BY 4.0). Running is based on data from the same authors, [A public dataset of running biomechanics and the effects of running speed on lower extremity kinematics and kinetics](https://doi.org/10.7717/peerj.3298), PeerJ, 2017 (CC BY 4.0). The averages were simplified and adapted to a blocky figure
+- The curves of the keyframe assistant follow Robert Penner's easing equations
+- [Three.js](https://threejs.org), [Mediabunny](https://mediabunny.dev), [Electron](https://www.electronjs.org) and [MediaPipe](https://github.com/google-ai-edge/mediapipe)

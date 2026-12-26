@@ -23,23 +23,23 @@ for (const p of Object.values(POSES)) for (const k of ['torso', 'armL', 'armR', 
 
 // The scene in words, for Claude.
 export function text(i) {
-  return [`${i.name}: ${i.seconds} s, ${i.fps} fps (${i.frames} frames), ${i.size}, target ${i.target}.${i.shots.length > 1 ? ` Shots: ${i.shots.map((s, n) => (n === i.shot ? `[${s}]` : s)).join(', ')}.` : ''}${i.clip ? ` Reference clip: ${i.clip}.` : ''}`, ...i.layers.map((l) => `- ${l}`), i.warnings.length && `Warnings: ${i.warnings.join(' ')}`, `Draft prompt: ${i.prompt}`, i.simple.length && `${i.simple.join(' and ')}: simple ${i.simple.length > 1 ? 'bodies' : 'body'} without arms or legs. Describe how they run, jump and move in the prompt, and say there that the blocks are only stand-ins.`].filter(Boolean).join('\n');
+  return [`${i.name}: ${i.seconds} s${i.plays ? ` on the timeline, ${i.plays} s in the video because of the speed curve` : ''}, ${i.fps} fps (${i.frames} frames), ${i.size}, target ${i.target}.${i.shots.length > 1 ? ` Shots: ${i.shots.map((s, n) => (n === i.shot ? `[${s}]` : s)).join(', ')}.` : ''}${i.clip ? ` Reference clip: ${i.clip}.` : ''}`, ...i.layers.map((l) => `- ${l}`), i.cuts && `Cuts: ${i.cuts}`, ...(i.lines || []).map((x) => `Line: ${x}`), i.warnings.length && `Warnings: ${i.warnings.join(' ')}`, `Draft prompt: ${i.prompt}`, i.simple.length && `${i.simple.join(' and ')}: simple ${i.simple.length > 1 ? 'bodies' : 'body'} without arms or legs. Describe how they run, jump and move in the prompt, and say there that the blocks are only stand-ins.`].filter(Boolean).join('\n');
 }
 
 export function inspect(only) {
   const B = blockout, p = B.S.project, r = (v) => (Array.isArray(v) ? `[${v.map((x) => +x.toFixed(2)).join(', ')}]` : typeof v === 'number' ? +v.toFixed(2) : v), byId = (id) => p.layers.find((l) => l.id === id)?.name || id;
   const layers = p.layers.filter((l) => !only || l.name === only || l.id === only); if (only && !layers.length) throw new Error(`No layer called ${only}. There are: ${p.layers.map((l) => l.name).join(', ')}.`);
   const show = (l) => {
-    const o = l.opts, said = [l.type === 'shape' ? o.shape : l.type === 'light' ? o.kind : l.type === 'env' ? `surroundings, set ${o.set}` : l.type, o.label && `label ${o.label}`, l.type === 'shape' && `size ${r(o.size)}`, l.type === 'person' && `${o.height} m tall, ${o.body === 'block' ? 'simple' : 'posed'} body`, o.autoOrient && 'faces its travel', o.aim && `aims at ${o.aim === 'poi' ? 'its poi' : o.aim === 'free' ? 'its rotation' : byId(o.aim)}`, l.parent && `attached to ${byId(l.parent)}`, (l.in || l.out != null) && `from ${l.in} to ${l.out ?? 'the end'} s`, !l.visible && 'hidden'];
+    const o = l.opts, said = [l.type === 'shape' ? o.shape : l.type === 'light' ? o.kind : l.type === 'env' ? `surroundings, set ${o.set}` : l.type, o.label && `label ${o.label}`, l.type === 'shape' && `size ${r(o.size)}`, l.type === 'person' && `${o.height} m tall, ${o.body === 'block' ? 'simple' : 'posed'} body`, l.type === 'person' && o.walk && o.walk !== 'natural' && `walks ${o.walk}`, o.autoOrient && 'faces its travel', o.aim && `aims at ${o.aim === 'poi' ? 'its poi' : o.aim === 'free' ? 'its rotation' : byId(o.aim)}`, l.parent && `attached to ${byId(l.parent)}`, (l.in || l.out != null) && `from ${l.in} to ${l.out ?? 'the end'} s`, !l.visible && 'hidden'];
     for (const [id, q] of Object.entries(l.props)) {
       const basic = ['position', 'poi', 'focal'].includes(id) && !(id === 'poi' && o.aim !== 'poi'), dull = JSON.stringify(q.v) === '0' || JSON.stringify(q.v) === '[0,0,0]' || id === 'scale' || id === 'opacity';
-      if (q.keys.length) said.push(q.keys.length > 8 && !only ? `${id}: ${q.keys.length} keyframes, ${r(q.keys[0].v)} to ${r(q.keys[q.keys.length - 1].v)}` : `${id}: ${q.keys.slice(0, 60).map((k) => `${+k.t.toFixed(2)}s ${r(k.v)} ${k.e}`).join('; ')}${q.keys.length > 60 ? `; and ${q.keys.length - 60} more` : ''}`); else if (basic || (only ? true : !dull && id === 'rotation')) said.push(`${id} ${r(q.v)}`);
+      if (q.keys.length) said.push(q.keys.length > 8 && !only ? `${id}: ${q.keys.length} keyframes, ${r(q.keys[0].v)} to ${r(q.keys[q.keys.length - 1].v)}` : `${id}: ${q.keys.slice(0, 60).map((k) => `${+k.t.toFixed(2)}s ${r(k.v)} ${k.fx ? `${k.fx.c} ${k.fx.d}` : k.e}`).join('; ')}${q.keys.length > 60 ? `; and ${q.keys.length - 60} more` : ''}`); else if (basic || (only ? true : !dull && id === 'rotation')) said.push(`${id} ${r(q.v)}`);
     }
     return `${l.name} (${said.filter(Boolean).join(' | ')})`;
   };
-  const warnings = [...B.targetIssues(p)]; if (!p.layers.some((l) => l.type === 'camera' && l.visible)) warnings.push('There is no camera.');
+  const warnings = [...B.targetIssues(p)], play = B.outDur ? B.outDur(p) : p.duration, cut = B.cuts ? B.cuts(p) : [], at = (t) => +(B.outTime ? B.outTime(p, t) : t).toFixed(2); for (const x of p.lines || []) { const m = B.lineIssue?.(p, x); if (m) warnings.push(`${x.who}, "${x.text}": ${m}`); } if (!p.layers.some((l) => l.type === 'camera' && l.visible)) warnings.push('There is no camera.');
   let prompt = B.describe(B.stage); if (prompt && typeof prompt !== 'string') prompt = prompt.text || JSON.stringify(prompt);
-  return { name: p.name, seconds: +p.duration.toFixed(3), fps: p.fps, frames: B.frameCount(p), size: `${p.width}x${p.height}`, target: p.target, shots: p.shots.map((s) => s.name), shot: p.cur, clip: p.ref && `${p.ref.name}, ${p.ref.dur.toFixed(1)} s`, layers: layers.map(show), warnings, prompt, simple: p.layers.filter((l) => l.type === 'person' && l.visible && l.opts.body === 'block').map((l) => l.name) };
+  return { name: p.name, seconds: +p.duration.toFixed(3), fps: p.fps, frames: B.frameCount(p), plays: Math.abs(play - p.duration) > 0.01 ? +play.toFixed(2) : 0, cuts: cut.length > 1 ? cut.map((c) => `${c.cam?.name || 'no camera'} ${at(c.a)} to ${at(c.b)} s`).join(', ') : '', lines: (p.lines || []).map((x) => `${x.who}${x.how ? ` (${x.how})` : ''} at ${+x.t.toFixed(2)} to ${+x.out.toFixed(2)} s: "${x.text}"`), size: `${p.width}x${p.height}`, target: p.target, shots: p.shots.map((s) => s.name), shot: p.cur, clip: p.ref && `${p.ref.name}, ${p.ref.dur.toFixed(1)} s`, layers: layers.map(show), warnings, prompt, simple: p.layers.filter((l) => l.type === 'person' && l.visible && l.opts.body === 'block').map((l) => l.name) };
 }
 
 export function build(a, POSES, fresh) {
@@ -57,7 +57,7 @@ export function build(a, POSES, fresh) {
       const q = l.props[id]; if (!q) bad(`${l.name} has no property ${id}. It has: ${Object.keys(l.props).join(', ')}.`);
       const like = (x) => (Array.isArray(q.v) ? Array.isArray(x) && x.length === 3 && x.every(Number.isFinite) : typeof q.v === 'number' ? Number.isFinite(x) : /^#[0-9a-f]{6}$/i.test(x)), want = Array.isArray(q.v) ? 'three numbers' : typeof q.v === 'number' ? 'a number' : 'a color like #2f7fe0';
       if (Array.isArray(v) && v.length && typeof v[0] === 'object') {
-        const seen = new Map(); for (const k of v) { if (!Number.isFinite(k.t) || k.t < 0) bad(`${l.name} ${id}: each keyframe needs a time t in seconds.`); if (!like(k.v)) bad(`${l.name} ${id}: the value v must be ${want}.`); if (k.ease && !EASE.includes(k.ease)) bad(`Unknown ease ${k.ease}. Use ${EASE.join(', ')}.`); const t = Math.round(k.t * p.fps) / p.fps; seen.set(t, { id: uid(), t, v: k.v, e: k.ease || 'ease' }); }
+        const seen = new Map(); for (const k of v) { if (!Number.isFinite(k.t) || k.t < 0) bad(`${l.name} ${id}: each keyframe needs a time t in seconds.`); if (!like(k.v)) bad(`${l.name} ${id}: the value v must be ${want}.`); if (k.ease && !EASE.includes(k.ease)) bad(`Unknown ease ${k.ease}. Use ${EASE.join(', ')}.`); const t = Math.round(k.t * p.fps) / p.fps; const fx = k.curve && { c: k.curve, d: k.direction || 'both', a: k.strength ?? 100 }; if (fx && !B.CURVES?.[fx.c]) bad(B.CURVES ? `Unknown curve ${fx.c}. Use ${Object.keys(B.CURVES).join(', ')}.` : 'Curves need Blockout Studio 1.7 or later.'); if (fx && !['in', 'out', 'both'].includes(fx.d)) bad('direction is in, out or both.'); seen.set(t, { id: uid(), t, v: k.v, e: k.ease || 'ease', ...(fx && { fx }) }); }
         q.keys = [...seen.values()].sort((x, y) => x.t - y.t); q.v = q.keys[0].v;
       } else { if (!like(v)) bad(`${l.name} ${id} must be ${want}, or a list of keyframes.`); q.v = v; q.keys = []; }
     };
@@ -67,15 +67,16 @@ export function build(a, POSES, fresh) {
       if (d.remove) { if (!l) bad(`No layer called ${d.name}.`); if (l.type === 'env') bad('The surroundings cannot be removed.'); const gone = (x) => x === l || (l.type === 'null' && l.opts.scenery && x.parent === l.id && x.opts.scenery); p.layers = p.layers.filter((x) => !gone(x)); for (const x of p.layers) { if (x.parent === l.id) x.parent = null; if (x.opts.aim === l.id) x.opts.aim = 'poi'; } S.sel = []; continue; }
       if (!l) {
         if (!d.kind) bad(`No layer called ${d.name}. Give a kind to make it. There are: ${p.layers.map((x) => x.name).join(', ')}.`);
-        const had = new Set(p.layers.map((x) => x.id)); B.add(d.kind); l = p.layers.find((x) => !had.has(x.id)); if (!l) bad(`Could not add ${d.name}.`); l.name = d.name;
+        const had = new Set(p.layers.map((x) => x.id)); B.add(d.kind); l = p.layers.find((x) => !had.has(x.id)); if (!l || (l.type === 'shape' && l.opts.shape !== d.kind)) bad(`Could not add ${d.name}. The kind ${d.kind} may need a newer Blockout Studio.`); l.name = d.name;
         if (['person', 'shape'].includes(l.type) && !['ramp', 'stairs'].includes(d.kind)) l.opts.label = d.name.toUpperCase(); if (l.type !== 'camera' && l.type !== 'light') l.props.position.v = d.kind === 'text' ? [0, 1.5, 0] : [0, 0, 0];
       }
       if (d.rename) l.name = d.rename; if (d.label !== undefined && 'label' in l.opts) l.opts.label = d.label; if (d.text !== undefined && l.type === 'text') l.opts.text = d.text;
       if (d.size) { if (l.type !== 'shape') bad(`${l.name} is not a shape, so it has no size. Use height for people.`); if (!d.size.every((x) => x > 0)) bad('Sizes must be above 0.'); l.opts.size = d.size; } if (d.height) { if (!('height' in l.opts)) bad(`${l.name} has no height. Shapes use size.`); l.opts.height = d.height; }
       if (d.body) { if (l.type !== 'person') bad(`${l.name} is not a person, so it has no body.`); if (!['simple', 'posed'].includes(d.body)) bad('body is simple or posed.'); l.opts.body = d.body === 'simple' ? 'block' : 'posable'; }
+      if (l.type === 'person' && l.opts.body === 'block' && l.props.sit && ['Sit', 'Stand'].includes(d.pose)) { set(l, 'sit', d.pose === 'Sit' ? 100 : 0); d.pose = null; }
       if (l.type === 'person' && l.opts.body === 'block') { const limb = d.pose ? 'pose' : Object.keys(d.props || {}).find((k) => k in Object.values(POSES)[0]); if (limb) bad(`${l.name} has a simple body, so ${limb} would not show. Lean it with rotation, or set body to posed.`); }
       if (d.color) set(l, 'color', d.color); if (d.pose) { if (l.type !== 'person') bad(`${l.name} is not a person.`); for (const [k, v] of Object.entries(POSES[d.pose] || bad(`Unknown pose ${d.pose}.`))) set(l, k, v); }
-      if (d.face_travel !== undefined) l.opts.autoOrient = d.face_travel; if (d.walk_cycle !== undefined) l.opts.gait = d.walk_cycle; if (d.always_run !== undefined) l.opts.jog = d.always_run; if (d.aim_height !== undefined) l.opts.aimHeight = d.aim_height; if (d.visible !== undefined) l.visible = d.visible;
+      if (d.face_travel !== undefined) l.opts.autoOrient = d.face_travel; if (d.walk_cycle !== undefined) l.opts.gait = d.walk_cycle; if (d.always_run !== undefined) l.opts.jog = d.always_run; if (d.walk_style) { if (l.type !== 'person') bad(`${l.name} is not a person.`); l.opts.walk = d.walk_style; } if (d.aim_height !== undefined) l.opts.aimHeight = d.aim_height; if (d.visible !== undefined) l.visible = d.visible;
       if (d.from !== undefined) l.in = Math.max(0, d.from); if (d.to !== undefined) l.out = d.to != null && d.to >= p.duration ? null : d.to;
       for (const [k, v] of Object.entries(d.props || {})) set(l, k, v);
       if (l.type === 'camera' && !d.aim) { if (d.props?.rotation && !d.props.poi) l.opts.aim = 'free'; else if (d.props?.poi) l.opts.aim = 'poi'; }
@@ -86,6 +87,7 @@ export function build(a, POSES, fresh) {
       if (d.parent !== undefined) { const m = d.parent && (find(d.parent) || bad(`No layer called ${d.parent} to attach to.`)); for (let x = m; x; x = p.layers.find((y) => y.id === x.parent)) if (x === l) bad(`${l.name} cannot be attached to itself.`); l.parent = m?.id || null; }
     }
     if (a.set) { const e = p.layers.find((l) => l.type === 'env'); for (const [k, v] of Object.entries(a.set)) { if (k in e.props) set(e, k, v); else if (k in e.opts) e.opts[k] = v; else bad(`The surroundings have no ${k}. They have: ${[...Object.keys(e.opts), ...Object.keys(e.props)].join(', ')}.`); } }
+    if (a.lines) { if (!Array.isArray(p.lines)) bad('Dialogue needs Blockout Studio 1.7 or later.'); p.lines = a.lines.map((x) => { if (!x.text || !Number.isFinite(x.at)) bad('Each line needs text and at.'); const need = B.sayTime(x.text), end = x.to ?? B.sceneTime(p, B.outTime(p, x.at) + need); return { id: uid(), who: x.who || 'Voice-over', text: x.text, how: x.delivery || '', t: x.at, out: Math.min(p.duration, end) }; }); }
     // One undo step for all of it.
     const next = B.validateProject(JSON.parse(JSON.stringify(p))); B.loadProject(next); const now = S.hist[S.histAt]; back([...before.slice(0, at + 1), ...(before[at] === now ? [] : [now])].slice(-150)); S.histAt = S.hist.length - 1;
     B.setTime(0); B.flush(); B.views.forEach((v) => v.fit?.());
@@ -110,13 +112,13 @@ export async function save() {
 }
 
 export async function sheet(times, pass) {
-  const B = blockout, p = B.S.project, last = (B.frameCount(p) - 1) / p.fps; times ||= Array.from({ length: 6 }, (_, i) => (last * i) / 5); times = times.map((t) => Math.min(last, Math.max(0, t)));
+  const B = blockout, p = B.S.project, last = Math.max(0, Math.ceil(p.duration * p.fps - 1e-6) - 1) / p.fps; times ||= Array.from({ length: 6 }, (_, i) => (last * i) / 5); times = times.map((t) => Math.min(last, Math.max(0, t)));
   const tall = p.height > p.width, cols = Math.min(times.length, tall ? 4 : times.length < 5 ? 2 : 3), w = tall ? 300 : times.length === 1 ? 1280 : 560, h = Math.round((w * p.height) / p.width), c = document.createElement('canvas'); c.width = cols * w; c.height = Math.ceil(times.length / cols) * h; const g = c.getContext('2d'); g.font = '600 16px system-ui';
   for (const [i, t] of times.entries()) { const m = await createImageBitmap(await B.frameBlob(t, pass)), x = (i % cols) * w, y = Math.floor(i / cols) * h; g.drawImage(m, x, y, w, h); g.fillStyle = '#000b'; g.fillRect(x, y, 62, 24); g.fillStyle = '#fff'; g.fillText(`${t.toFixed(2)} s`, x + 7, y + 17); }
   return { times, data: c.toDataURL('image/jpeg', 0.85).split(',')[1] };
 }
 export async function exportPass(pass) { const B = blockout; window.__progress = ''; (window.__out ||= {}).video = await B.exportMp4(B.stage, { pass, onProgress: (n, all) => { window.__progress = `${pass}: frame ${n} of ${all}.`; } }); }
-export async function still(i) { const B = blockout, p = B.S.project; (window.__out ||= {}).still = await B.frameBlob(i ? (B.frameCount(p) - 1) / p.fps : 0, 'full'); }
+export async function still(i) { const B = blockout, p = B.S.project; (window.__out ||= {}).still = await B.frameBlob(i ? (B.sceneTime || ((_, t) => t))(p, (B.frameCount(p) - 1) / p.fps) : 0, 'full'); }
 
 export function clipState() { const r = blockout.S.project.ref, t = document.querySelector('.toast'); return { ok: !!r && r.asset !== window.__clip, bad: t?.classList.contains('bad') ? t.textContent : '' }; }
 export function clipSet(start, match) {
@@ -140,3 +142,12 @@ export async function scenery(a) {
 }
 export function captureProgress() { const d = document.querySelector('dialog'); return d ? d.querySelector('p.hint')?.textContent || '' : null; }
 export function cancel() { [...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Cancel')?.click(); }
+
+export function compareReady() { if (!blockout.compareDialog) throw new Error('Comparing needs Blockout Studio 1.7 or later.'); if (document.querySelector('dialog')) throw new Error('A window is open in Blockout Studio. Close it first.'); }
+export function compared() { const d = document.querySelector('dialog'); return d?.result ? { rows: d.result, said: d.querySelector('p.hint')?.textContent || '', fps: blockout.S.project.fps } : null; }
+export async function comparedVideo() {
+  const was = window.showSaveFilePicker, d = document.querySelector('dialog'); let got = null; const kept = new Promise((ok) => { got = ok; });
+  window.showSaveFilePicker = async () => ({ name: 'the comparison', createWritable: async () => { const parts = []; return new WritableStream({ write: (x) => { parts.push([x.position || 0, x.data.slice()]); }, close: () => { const u = new Uint8Array(Math.max(...parts.map(([p, x]) => p + x.length))); for (const [p, x] of parts) u.set(x, p); got(new Blob([u])); } }); } });
+  try { d.querySelector('.dfoot .pri').click(); const b = await Promise.race([kept, new Promise((_, no) => setTimeout(() => no(new Error('The comparison could not be saved.')), 300000))]); (window.__out ||= {}).video = b; } finally { window.showSaveFilePicker = was; }
+}
+export function closeDialog() { document.querySelector('dialog')?.close(); }

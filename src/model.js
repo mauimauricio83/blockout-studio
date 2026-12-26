@@ -1,4 +1,6 @@
 // Project data model, keyframe evaluation, undo history.
+import { LIBRARY } from './library.js';
+import { ease, validFx } from './curves.js';
 export const uid = () => Math.random().toString(36).slice(2, 10);
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 export const EASES = [
@@ -39,6 +41,7 @@ export const DEFS = {
     ...TRANSFORM,
     headTurn: num('Head turn', '°', 0.5, -120, 120, 0, { group: 'Transform' }),
     headTilt: num('Head tilt', '°', 0.5, -80, 80, 0, { group: 'Transform' }),
+    sit: num('Sit', '%', 0.5, 0, 100, 0, { group: 'Pose' }),
     ...POSE,
     ...LOOK,
   },
@@ -55,6 +58,7 @@ export const DEFS = {
     feather: num('Cone feather', '%', 0.5, 0, 100, 0, { group: 'Light' }),
   },
   env: {
+    speed: num('Scene speed', '%', 0.5, 5, 400, 0, { group: 'Time' }),
     ambient: num('Ambient light', '%', 0.5, 0, 300, 0, { group: 'Global light' }),
     ambientColor: col('Ambient color', { group: 'Global light' }),
     background: col('Background', { group: 'Set' }),
@@ -76,7 +80,7 @@ export const isLayerAim = (l) => l.opts.aim && l.opts.aim !== 'poi' && l.opts.ai
 const P = (v) => ({ v, keys: [] });
 const xf = (pos, rot = [0, 0, 0]) => ({ position: P(pos), rotation: P(rot), scale: P([100, 100, 100]) });
 export const PALETTE = ['#2f7fe0', '#f0782a', '#2fa866', '#d8437a', '#8a5bd6', '#e2b01e', '#25a5b5', '#8b8f96'];
-export const SHAPES = { box: 'Box', sphere: 'Sphere', cylinder: 'Cylinder', cone: 'Cone', card: 'Card', ramp: 'Ramp', stairs: 'Stairs' };
+export const SHAPES = { box: 'Box', sphere: 'Sphere', cylinder: 'Cylinder', cone: 'Cone', card: 'Card', ramp: 'Ramp', stairs: 'Stairs', ...Object.fromEntries(Object.entries(LIBRARY).map(([k, x]) => [k, x.name])) };
 
 export function makeLayer(kind, o = {}) {
   const base = (type, name, props, opts) => ({
@@ -87,21 +91,21 @@ export function makeLayer(kind, o = {}) {
   const pos = o.pos;
   const look = (color) => ({ color: P(color), opacity: P(100) });
   if (kind === 'camera') return base('camera', o.name || 'Camera', { position: P(pos || [0, 1.6, 7]), poi: P([0, 1.1, 0]), rotation: P([0, 0, 0]), focal: P(35), shake: P(0) }, { aim: 'poi', aimHeight: 1.2, shakeSpeed: 1 });
-  if (kind === 'person') return base('person', o.name || 'Person', { ...xf(pos || [0, 0, 0], o.rot), headTurn: P(0), headTilt: P(0), ...Object.fromEntries(Object.keys(POSE).map((k) => [k, P(POSE[k].kind === 'vec3' ? [0, 0, 0] : 0)])), ...look(o.color || PALETTE[0]) }, { body: 'posable', gait: true, height: 1.75, label: o.label ?? o.name ?? 'PERSON', labelMode: 'surface', labelSize: 100, autoOrient: false, grid: false });
+  if (kind === 'person') return base('person', o.name || 'Person', { ...xf(pos || [0, 0, 0], o.rot), headTurn: P(0), headTilt: P(0), sit: P(0), ...Object.fromEntries(Object.keys(POSE).map((k) => [k, P(POSE[k].kind === 'vec3' ? [0, 0, 0] : 0)])), ...look(o.color || PALETTE[0]) }, { body: 'posable', gait: true, walk: 'natural', height: 1.75, label: o.label ?? o.name ?? 'PERSON', labelMode: 'surface', labelSize: 100, autoOrient: false, grid: false });
   if (kind in SHAPES) {
-    const size = o.size || { box: [1, 1, 1], sphere: [1, 1, 1], cylinder: [0.8, 1.2, 0.8], cone: [1, 1.4, 1], card: [2, 1.2, 0.04], ramp: [2, 1, 3], stairs: [2, 1.2, 2.4] }[kind];
+    const size = o.size || { box: [1, 1, 1], sphere: [1, 1, 1], cylinder: [0.8, 1.2, 0.8], cone: [1, 1.4, 1], card: [2, 1.2, 0.04], ramp: [2, 1, 3], stairs: [2, 1.2, 2.4] }[kind] || [...LIBRARY[kind].size];
     return base('shape', o.name || SHAPES[kind], { ...xf(pos || [0, 0, 0], o.rot), ...look(c) }, { shape: kind, size, pivot: 'base', label: o.label ?? '', labelMode: kind === 'box' || kind === 'card' ? 'surface' : 'float', labelSize: 100, autoOrient: false, grid: false });
   }
   if (kind === 'model') return base('model', o.name || '3D model', { ...xf(pos || [0, 0, 0]), ...look(c) }, { asset: o.asset || null, file: o.file || '', fit: 0, flat: true, label: '', labelMode: 'float', labelSize: 100, autoOrient: false, grid: false });
   if (kind === 'text') return base('text', o.name || 'Text', { ...xf(pos || [0, 1.5, 0]), ...look(o.color || '#222222') }, { text: o.text || 'TEXT', height: 0.5, billboard: false });
   if (kind === 'null') return base('null', o.name || 'Null', xf(pos || [0, 0, 0]), {});
   if (['sun', 'spot', 'point'].includes(kind)) return base('light', o.name || { sun: 'Sun', spot: 'Spot light', point: 'Point light' }[kind], { position: P(pos || (kind === 'sun' ? [4, 7, 5] : [2, 4, 3])), poi: P([0, 0, 0]), intensity: P(o.intensity ?? (kind === 'sun' ? 60 : 100)), color: P('#ffffff'), cone: P(30), feather: P(40) }, { kind, aim: 'poi', aimHeight: 1, shadow: kind !== 'point' });
-  if (kind === 'env') return { ...base('env', 'Environment', { ambient: P(55), ambientColor: P('#ffffff'), background: P('#e9eaec'), floor: P('#e6e7e9'), grid: P(60) }, { set: 'floor', gridSize: 1, gridColor: '#5b6068', width: 14, depth: 14, height: 4, edges: true }), id: 'env' };
+  if (kind === 'env') return { ...base('env', 'Environment', { speed: P(100), ambient: P(55), ambientColor: P('#ffffff'), background: P('#e9eaec'), floor: P('#e6e7e9'), grid: P(60) }, { set: 'floor', gridSize: 1, gridColor: '#5b6068', width: 14, depth: 14, height: 4, edges: true }), id: 'env' };
   throw new Error('Unknown layer kind ' + kind);
 }
 
 export function emptyProject() {
-  return { app: 'blockout-studio', version: 2, name: 'Untitled project', width: 1280, height: 720, fps: 24, target: 'none', shots: [{ id: uid(), name: 'Shot 1', data: null }], cur: 0, duration: 5, markers: [], ref: null, layers: [makeLayer('camera', { name: 'Camera 1' }), makeLayer('sun'), makeLayer('env')] };
+  return { app: 'blockout-studio', version: 2, name: 'Untitled project', width: 1280, height: 720, fps: 24, target: 'none', shots: [{ id: uid(), name: 'Shot 1', data: null }], cur: 0, duration: 5, markers: [], lines: [], ref: null, layers: [makeLayer('camera', { name: 'Camera 1' }), makeLayer('sun'), makeLayer('env')] };
 }
 const K = (t, v, e = 'ease') => ({ id: uid(), t, v, e });
 export function demoProject() {
@@ -128,7 +132,8 @@ export function demoProject() {
 
 const n = (v, a, b, f) => (v != null && Number.isFinite(+v) ? clamp(+v, a, b) : f);
 function validateShot(d, old) {
-  const out = { duration: n(d.duration, 0.05, 7200, 5), markers: [], ref: null };
+  const out = { duration: n(d.duration, 0.05, 7200, 5), markers: [], lines: [], ref: null };
+  if (Array.isArray(d.lines)) out.lines = d.lines.filter((x) => Number.isFinite(x?.t) && typeof x.text === 'string').map((x) => { const t = Math.max(0, x.t); return { id: x.id || uid(), who: String(x.who || ''), text: x.text, how: String(x.how || ''), t, out: n(x.out, t + 0.04, 7200, t + 1) }; }).sort((a, b) => a.t - b.t);
   if (Array.isArray(d.markers)) out.markers = d.markers.filter((m) => Number.isFinite(m?.t)).map((m) => ({ id: m.id || uid(), t: Math.max(0, m.t), name: String(m.name || '') }));
   const r = d.ref;
   if (r && typeof r.asset === 'string' && r.dur > 0) { const trim = n(r.trim, 0, r.dur * 0.999, 0); out.ref = { asset: r.asset, name: String(r.name || 'Clip'), dur: +r.dur, in: n(r.in, 0, 7200, 0), out: r.out == null ? null : n(r.out, 0, 7200, null), trim, speed: n(r.speed, 0.1, 4, 1), loop: !!r.loop, sound: r.sound !== false, overlay: !!r.overlay, opacity: n(r.opacity, 5, 100, 50) }; }
@@ -139,7 +144,7 @@ function validateShot(d, old) {
     for (const id in DEFS[l.type]) {
       const kindOf = DEFS[l.type][id].kind, def = base.props[id].v, src = l.props?.[id];
       const ok = (v) => kindOf === 'vec3' ? Array.isArray(v) && v.length === 3 && v.every(Number.isFinite) : kindOf === 'num' ? Number.isFinite(v) : /^#[0-9a-f]{6}$/i.test(v);
-      m.props[id] = { v: ok(src?.v) ? src.v : def, keys: (src?.keys || []).filter((k) => Number.isFinite(k.t) && ok(k.v)).map((k) => ({ id: k.id || uid(), t: k.t, v: k.v, e: EASES.some((e) => e[0] === k.e) ? k.e : 'linear' })).sort((x, y) => x.t - y.t) };
+      m.props[id] = { v: ok(src?.v) ? src.v : def, keys: (src?.keys || []).filter((k) => Number.isFinite(k.t) && ok(k.v)).map((k) => ({ id: k.id || uid(), t: k.t, v: k.v, e: EASES.some((e) => e[0] === k.e) ? k.e : 'linear', ...(validFx(k.fx) && { fx: validFx(k.fx) }) })).sort((x, y) => x.t - y.t) };
     }
     return m;
   });
@@ -158,7 +163,7 @@ export function validateProject(d) {
 
 // ---------- shots ----------
 // The open shot lives at the top level of the project; the others wait in shots[i].data.
-const PARTS = ['duration', 'layers', 'markers', 'ref'];
+const PARTS = ['duration', 'layers', 'markers', 'lines', 'ref'];
 const shotData = (p) => Object.fromEntries(PARTS.map((k) => [k, p[k]]));
 export function openShot(i) {
   const p = S.project; if (i === p.cur || !p.shots[i]) return;
@@ -184,7 +189,45 @@ export const TARGETS = {
   wanvace: { label: 'Wan 2.1 / 2.2 VACE (14B)', fps: 16, step: 4, max: 81 / 16, note: 'Usually 81 frames at 16 fps. Frame counts must be a multiple of 4, plus 1.' },
   wan5b: { label: 'Wan 2.2 (5B)', fps: 24, step: 4, max: 121 / 24, note: 'Usually 121 frames at 24 fps. Frame counts must be a multiple of 4, plus 1.' },
 };
-export function targetIssues(p, duration = p.duration, fps = p.fps, target = p.target) {
+// ---------- scene speed ----------
+// The environment's speed curve slows or speeds up everything at once. Keyframes keep their place on the timeline (scene time);
+// what the viewer sees runs in output time. Without a speed change both are the same.
+let warp = null;
+function warpOf(p) {
+  const q = p.layers?.find((l) => l.type === 'env')?.props.speed; if (!q || (!q.keys.length && q.v === 100)) return null;
+  const key = JSON.stringify([q, p.duration]); if (warp?.key === key) return warp;
+  const N = Math.min(400000, Math.max(2, Math.ceil(p.duration * 240))), h = p.duration / N, sum = new Float64Array(N + 1), at = (i) => 100 / clamp(evalProp(q, i * h, 'num'), 5, 400);
+  let a = at(0); for (let i = 1; i <= N; i++) { const b = at(i); sum[i] = sum[i - 1] + ((a + b) / 2) * h; a = b; }
+  return (warp = { key, N, h, sum });
+}
+export function outTime(p, t) { const w = warpOf(p); if (!w) return t; const f = clamp(t / w.h, 0, w.N), i = Math.min(w.N - 1, Math.floor(f)); return w.sum[i] + (w.sum[i + 1] - w.sum[i]) * (f - i); }
+export function sceneTime(p, o) {
+  const w = warpOf(p); if (!w) return o; let a = 0, b = w.N; if (o >= w.sum[b]) return p.duration; if (o <= 0) return 0;
+  while (b - a > 1) { const m = (a + b) >> 1; w.sum[m] <= o ? (a = m) : (b = m); } return (a + (o - w.sum[a]) / (w.sum[b] - w.sum[a])) * w.h;
+}
+export const outDur = (p) => outTime(p, p.duration);
+export const warped = (p) => !!warpOf(p);
+export const speedAt = (p, t) => { const q = p.layers.find((l) => l.type === 'env')?.props.speed; return q ? clamp(evalProp(q, t, 'num'), 5, 400) : 100; };
+
+// ---------- cuts and dialogue ----------
+// Which camera is live when: [{ cam, a, b }], cam is null where no camera covers the time.
+export function cuts(p) {
+  const D = p.duration, e = 1e-6, ts = new Set([0, D]); for (const l of p.layers) if (l.type === 'camera') { if (l.in > e && l.in < D - e) ts.add(l.in); if (l.out != null && l.out > e && l.out < D - e) ts.add(l.out); }
+  const s = [...ts].sort((a, b) => a - b), out = [];
+  for (let i = 0; i + 1 < s.length; i++) { if (s[i + 1] - s[i] < 1e-4) continue; const cam = activeCamera(p, (s[i] + s[i + 1]) / 2), last = out[out.length - 1]; if (last && last.cam === cam) last.b = s[i + 1]; else out.push({ cam, a: s[i], b: s[i + 1] }); }
+  return out;
+}
+// Seconds needed to say a line at a normal pace, with short breaths after commas and full stops.
+export function sayTime(text) { const w = (text.match(/[\p{L}\p{N}]+(['’-][\p{L}\p{N}]+)*/gu) || []).length, stops = (text.trim().slice(0, -1).match(/[.!?…]+/g) || []).length, commas = (text.match(/[,;:]/g) || []).length; return w ? +(0.25 + w / 2.7 + stops * 0.35 + commas * 0.15).toFixed(2) : 0; }
+export function lineIssue(p, x) {
+  const need = sayTime(x.text), have = outTime(p, Math.min(x.out, p.duration)) - outTime(p, x.t), f = (v) => +v.toFixed(1);
+  if (!need) return 'This line has no words.'; if (x.out > p.duration + 1e-6) return 'This line runs past the end of the shot.';
+  if (have < need * 0.85) return `Too short: this line needs about ${f(need)} s and has ${f(have)} s.`;
+  if (p.lines.some((y) => y !== x && y.id !== x.id && y.t < x.out - 0.05 && x.t < y.out - 0.05)) return 'This line overlaps another one.';
+  const c = cuts(p).find((s) => s.a > x.t + 0.05 && s.a < x.out - 0.05); return c ? `A cut falls in the middle of this line, at ${f(outTime(p, c.a))} s.` : '';
+}
+
+export function targetIssues(p, duration = outDur(p), fps = p.fps, target = p.target) {
   const g = TARGETS[target], N = Math.max(1, Math.ceil(duration * fps - 1e-6)), out = []; if (!g?.fps) return out;
   if (fps !== g.fps) out.push(`${g.label} works at ${g.fps} fps; this project is ${fps} fps.`);
   if (g.min && duration < g.min - 1e-6) out.push(`Too short: ${g.label} needs at least ${g.min} s.`);
@@ -204,10 +247,10 @@ const rgbHex = (c) => '#' + c.map((x) => clamp(Math.round(x), 0, 255).toString(1
 
 // Each key type sets the velocity on both sides of the key; segments are cubic Hermite curves.
 // Ease = zero velocity, linear = segment slope, smooth = velocity through neighbours.
-function vel(keys, i, c, side, get) {
+function vel(keys, i, c, side, get, fx) {
   const k = keys[i], a = keys[side === 'out' ? i : i - 1], b = keys[side === 'out' ? i + 1 : i];
   const slope = (get(b, c) - get(a, c)) / (b.t - a.t);
-  if (k.e === 'ease' || (k.e === 'easeIn' && side === 'in') || (k.e === 'easeOut' && side === 'out')) return 0;
+  if (!fx) if (k.e === 'ease' || (k.e === 'easeIn' && side === 'in') || (k.e === 'easeOut' && side === 'out')) return 0;
   if (k.e === 'smooth' && i > 0 && i < keys.length - 1) return (get(keys[i + 1], c) - get(keys[i - 1], c)) / (keys[i + 1].t - keys[i - 1].t);
   return slope;
 }
@@ -221,8 +264,8 @@ export function evalProp(prop, t, kind) {
   while (ks[i + 1].t <= t) i++;
   const a = ks[i], b = ks[i + 1];
   if (a.e === 'hold') return a.v;
-  const T = b.t - a.t, s = (t - a.t) / T, s2 = s * s, s3 = s2 * s;
-  const h = (get, c) => (2 * s3 - 3 * s2 + 1) * get(a, c) + (s3 - 2 * s2 + s) * T * vel(ks, i, c, 'out', get) + (-2 * s3 + 3 * s2) * get(b, c) + (s3 - s2) * T * vel(ks, i + 1, c, 'in', get);
+  const T = b.t - a.t, fx = a.fx, raw = (t - a.t) / T, w = fx ? ease(fx, raw) : raw, s = fx ? clamp(w, 0, 1) : w, s2 = s * s, s3 = s2 * s; // a named curve replaces the timing, not the path
+  const h = (get, c) => (2 * s3 - 3 * s2 + 1) * get(a, c) + (s3 - 2 * s2 + s) * T * vel(ks, i, c, 'out', get, fx) + (-2 * s3 + 3 * s2) * get(b, c) + (s3 - s2) * T * vel(ks, i + 1, c, 'in', get, fx) + (w === s ? 0 : (w - s) * T * (w < 0 ? vel(ks, i, c, 'out', get, fx) : vel(ks, i + 1, c, 'in', get, fx)));
   if (kind === 'num') return h((k) => k.v);
   if (kind === 'color') { const g = (k, c) => hexRgb(k.v)[c]; return rgbHex([0, 1, 2].map((c) => h(g, c))); }
   const g = (k, c) => k.v[c];

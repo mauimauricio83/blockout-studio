@@ -1,5 +1,7 @@
 // After Effects style timeline: layers, stopwatches, bars and keyframes.
-import { S, EASES, defsOf, visibleProps, layerOut, selected, setSel, setTime, snapT, emit, commit, edited, clamp, sortKeys, uid, frameOf, lastT, addKey, val, refEnd } from './model.js';
+import { S, EASES, defsOf, visibleProps, layerOut, selected, setSel, setTime, snapT, emit, commit, edited, clamp, sortKeys, uid, frameOf, lastT, addKey, val, refEnd, cuts, lineIssue, outTime, layerById } from './model.js';
+import { curveName } from './curves.js';
+import { lineDialog } from './dialogue.js';
 import { h, icon, drag, menu } from './dom.js';
 import { watch, keyNav, valueFields } from './controls.js';
 import { parentSelect } from './panel.js';
@@ -45,6 +47,8 @@ export class Timeline {
     const p = S.project, r = p.ref, out = []; this.mtrack = this.rbar = null;
     const row = (name, kid, cls) => { const track = h('div', { class: 'tr' }, kid); out.push(h('div', { class: 'trow ' + cls }, h('div', { class: 'tl' }, h('span', { class: 'fixn' }, name)), track)); return track; };
     if (r) { this.rbar = h('div', { class: 'bar rbar', title: 'Reference clip. Drag to move it, drag its ends to trim.' }, h('u', { class: 'ha' }), h('span', {}, r.name), h('u', { class: 'hb' })); this.rbar.addEventListener('pointerdown', (e) => { if (!e.button) this.dragRef(e); }); row('Reference clip', this.rbar, 'rrow'); }
+    this.ctrack = p.layers.filter((l) => l.type === 'camera').length > 1 ? row('Cuts', null, 'crow') : null;
+    this.dtrack = p.lines.length ? row('Dialogue', null, 'drow') : null;
     if (p.markers.length) this.mtrack = row('Markers', null, 'mrow');
     this.fixed.replaceChildren(...out);
   }
@@ -55,6 +59,34 @@ export class Timeline {
       if (side === 'move') { r.in = Math.max(0, this.snap(a.in + d)); if (a.out != null) r.out = a.out + r.in - a.in; } else if (side === 'in') { r.in = clamp(this.snap(a.in + d), Math.max(0, a.in - a.trim / a.speed), Math.min(end, D) - min); r.trim = clamp(a.trim + (r.in - a.in) * a.speed, 0, a.dur - 0.05); } else { const b = clamp(this.snap(Math.min(end, D) + d), a.in + min, D); r.out = b >= Math.min(D, a.loop ? D : a.in + (a.dur - a.trim) / a.speed) - 1e-6 ? null : b; }
       emit('refvals');
     }, (_, mv) => mv && edited());
+  }
+  // One block per live camera. Dragging the edge between two blocks moves the cut.
+  cutRow() {
+    const p = S.project, w = this.width, list = cuts(p); let n = 0;
+    this.ctrack.replaceChildren(...list.flatMap((s, i) => {
+      const a = this.x(s.a), b = this.x(s.b), out = []; if (b > -4 && a < w + 4) {
+        out.push(h('button', { class: 'cut' + (s.cam ? '' : ' none') + (s.cam && S.sel.includes(s.cam.id) ? ' on' : '') + (i % 2 ? ' odd' : ''), style: `left:${a}px;width:${Math.max(2, b - a)}px`, title: s.cam ? `${s.cam.name}, ${timecode(s.a)} to ${timecode(s.b)}` : 'No camera is live here', onclick: () => { emit('stop'); if (S.t < s.a || S.t >= s.b) setTime(s.a); if (s.cam) setSel([s.cam.id]); }, oncontextmenu: (e) => { e.preventDefault(); menu(e.clientX, e.clientY, [{ label: 'Cut to a new camera at the playhead', run: () => emit('cuthere') }, { label: 'Hide this camera', disabled: !s.cam, run: () => { s.cam.visible = false; edited(); } }]); } }, s.cam ? `${++n}  ${s.cam.name}` : 'No camera'));
+      }
+      if (i) out.push(h('i', { class: 'cutedge', style: `left:${a}px`, title: 'Drag to move this cut', onpointerdown: (e) => { if (!e.button) this.dragCut(e, list[i - 1], s); } })); return out;
+    }));
+  }
+  dragCut(e, left, right) {
+    e.stopPropagation(); emit('stop'); const T = right.a, near = (t) => t != null && Math.abs(t - T) < 0.51 / S.project.fps, f = 1 / S.project.fps, L = S.project.layers.filter((l) => l.type === 'camera' && l.visible && (l === left.cam || l === right.cam)), ends = L.filter((l) => near(l.out)), starts = L.filter((l) => near(l.in));
+    if ([...ends, ...starts].some((l) => l.locked)) return;
+    drag(e, (_, dx) => { const t = clamp(this.snap(T + dx / this.pps), left.a + f, right.b - f); ends.forEach((l) => { l.out = t; }); starts.forEach((l) => { l.in = t; }); S.t = t; emit('time'); emit('values'); }, (_, mv) => mv && edited());
+  }
+  lineRow() {
+    const p = S.project, w = this.width;
+    this.dtrack.replaceChildren(...p.lines.map((x) => {
+      const a = this.x(x.t), b = this.x(Math.min(x.out, p.duration)); if (b < -4 || a > w + 4) return null; const bad = lineIssue(p, x);
+      const el = h('div', { class: 'bar say' + (bad ? ' bad' : ''), tabindex: 0, role: 'button', style: `left:${a}px;width:${Math.max(4, b - a)}px`, title: `${x.who}: "${x.text}"${bad ? '\n' + bad : ''}\nDouble-click to edit.` }, h('u', { class: 'ha' }), h('span', {}, `${bad ? '⚠ ' : ''}${x.who}: ${x.text}`), h('u', { class: 'hb' }));
+      el.addEventListener('pointerdown', (e) => { if (!e.button) this.dragLine(e, x); }); el.addEventListener('dblclick', () => lineDialog(x)); el.addEventListener('keydown', (e) => { if (e.key === 'Enter') lineDialog(x); });
+      el.addEventListener('contextmenu', (e) => { e.preventDefault(); menu(e.clientX, e.clientY, [{ label: 'Edit line…', run: () => lineDialog(x) }, { label: 'Delete line', run: () => { p.lines = p.lines.filter((y) => y !== x); edited(); } }]); }); return el;
+    }).filter(Boolean));
+  }
+  dragLine(e, x) {
+    const side = e.target.classList.contains('ha') ? 'in' : e.target.classList.contains('hb') ? 'out' : 'move', a = x.t, b = x.out, D = S.project.duration, f = 1 / S.project.fps;
+    drag(e, (_, dx) => { const d = dx / this.pps; if (side === 'in') x.t = clamp(this.snap(a + d), 0, b - f); else if (side === 'out') x.out = clamp(this.snap(b + d), a + f, D); else { x.t = clamp(this.snap(a + d), 0, Math.max(0, D - f)); x.out = x.t + (b - a); } emit('values'); }, (_, mv) => { if (mv) { S.project.lines.sort((p, q) => p.t - q.t); edited(); } });
   }
   // Pull a time onto a nearby marker.
   snap(t) { const m = S.project.markers.reduce((b, x) => (Math.abs(x.t - t) < Math.abs((b?.t ?? 1e9) - t) ? x : b), null); return m && Math.abs(m.t - t) * this.pps < 8 ? m.t : snapT(t); }
@@ -147,6 +179,7 @@ export class Timeline {
     const w = this.width, ms = S.project.markers.map((m) => [m, this.x(m.t)]).filter(([, x]) => x > -4 && x < w + 4);
     this.lines.replaceChildren(...ms.map(([, x]) => h('i', { class: 'mline', style: `left:${x}px` })));
     if (this.mtrack && !this.mtrack.querySelector('input')) this.mtrack.replaceChildren(...ms.map(([m, x]) => this.marker(m, x)));
+    if (this.ctrack) this.cutRow(); if (this.dtrack) this.lineRow();
     if (this.rbar && S.project.ref) { const r = S.project.ref, a = this.x(r.in), b = this.x(refEnd(r, S.project.duration)); this.rbar.style.left = a + 'px'; this.rbar.style.width = Math.max(3, b - a) + 'px'; }
     for (const { l, id, track, bar } of this.tracks) {
       track.querySelectorAll('.key,.mini').forEach((x) => x.remove());
@@ -157,7 +190,7 @@ export class Timeline {
         if (!l.ui.open) for (const p of Object.values(l.props)) for (const k of p.keys) { const f = frameOf(k.t), x = this.x(k.t); if (seen.has(f) || x < -8 || x > w + 8) continue; seen.add(f); frag.append(h('i', { class: 'mini', style: `left:${x}px` })); }
       } else for (const k of l.props[id].keys) {
         const x = this.x(k.t); if (x < -8 || x > w + 8) continue;
-        frag.append(h('button', { class: `key k-${k.e}` + (S.selKeys.has(k.id) ? ' on' : ''), style: `left:${x}px`, 'aria-label': `${defsOf(l)[id].label} keyframe at ${timecode(k.t)}`, title: `${timecode(k.t)}  ${EASES.find((q) => q[0] === k.e)[1]}`, onpointerdown: (e) => this.keyDown(e, l, id, k), oncontextmenu: (e) => { e.preventDefault(); e.stopPropagation(); if (!S.selKeys.has(k.id)) { S.selKeys = new Set([k.id]); this.keys(); } this.keyMenu(e); }, ondblclick: () => setTime(k.t) }, h('i')));
+        frag.append(h('button', { class: `key k-${k.fx ? 'fx' : k.e}` + (S.selKeys.has(k.id) ? ' on' : ''), style: `left:${x}px`, 'aria-label': `${defsOf(l)[id].label} keyframe at ${timecode(k.t)}`, title: `${timecode(k.t)}  ${k.fx ? curveName(k.fx) + ' until the next keyframe' : EASES.find((q) => q[0] === k.e)[1]}`, onpointerdown: (e) => this.keyDown(e, l, id, k), oncontextmenu: (e) => { e.preventDefault(); e.stopPropagation(); if (!S.selKeys.has(k.id)) { S.selKeys = new Set([k.id]); this.keys(); } this.keyMenu(e); }, ondblclick: () => setTime(k.t) }, h('i')));
       }
       track.append(frag);
     }
@@ -186,16 +219,16 @@ export class Timeline {
       this.keys(); emit('keysel');
     }, (_, mv) => { box.remove(); if (!mv && !add && S.selKeys.size) { S.selKeys.clear(); this.keys(); emit('keysel'); } });
   }
-  keyMenu(e) { menu(e.clientX, e.clientY, [...EASES.map(([id, n]) => ({ label: n, key: id === 'ease' ? 'F9' : '', run: () => this.ease(id) })), '-', { label: 'Copy', key: 'Ctrl+C', run: () => this.copy() }, { label: 'Delete', key: 'Del', run: () => this.del() }]); }
-  ease(id) { const p = this.picked(); if (!p.length) return false; p.forEach((x) => { x.k.e = id; }); edited(); return true; }
+  keyMenu(e) { menu(e.clientX, e.clientY, [...EASES.map(([id, n]) => ({ label: n, key: id === 'ease' ? 'F9' : '', run: () => this.ease(id) })), { label: 'More curves…', run: () => emit('assist') }, '-', { label: 'Copy', key: 'Ctrl+C', run: () => this.copy() }, { label: 'Delete', key: 'Del', run: () => this.del() }]); }
+  ease(id) { const p = this.picked(); if (!p.length) return false; p.forEach((x) => { x.k.e = id; delete x.k.fx; }); edited(); return true; }
   del() {
     const p = this.picked(); if (!p.length) return false;
     for (const { l, id, k } of p) { const q = l.props[id]; if (q.keys.length === 1) q.v = k.v; q.keys = q.keys.filter((x) => x !== k); } S.selKeys.clear(); edited(); return true;
   }
-  copy() { const p = this.picked(); if (!p.length) return false; const t = Math.min(...p.map((x) => x.k.t)); this.clip = p.map((x) => ({ layer: x.l.id, type: x.l.type, id: x.id, dt: x.k.t - t, v: structuredClone(x.k.v), e: x.k.e })); return true; }
+  copy() { const p = this.picked(); if (!p.length) return false; const t = Math.min(...p.map((x) => x.k.t)); this.clip = p.map((x) => ({ layer: x.l.id, type: x.l.type, id: x.id, dt: x.k.t - t, v: structuredClone(x.k.v), e: x.k.e, fx: x.k.fx })); return true; }
   paste() {
     if (!this.clip) return false; const src = new Set(this.clip.map((c) => c.layer)), dst = selected().filter((l) => !l.locked); S.selKeys.clear();
-    for (const c of this.clip) for (const l of src.size === 1 && dst.length ? dst : S.project.layers.filter((x) => x.id === c.layer && !x.locked)) { if (!l.props[c.id]) continue; const k = addKey(l, c.id, S.t + c.dt, structuredClone(c.v), c.e); S.selKeys.add(k.id); }
+    for (const c of this.clip) for (const l of src.size === 1 && dst.length ? dst : S.project.layers.filter((x) => x.id === c.layer && !x.locked)) { if (!l.props[c.id]) continue; const k = addKey(l, c.id, S.t + c.dt, structuredClone(c.v), c.e); if (c.fx) k.fx = { ...c.fx }; else delete k.fx; S.selKeys.add(k.id); }
     edited(); return true;
   }
 }
